@@ -89,7 +89,10 @@ def workers(args) -> str:
 
 
 def worker(args) -> str:
-    return _run(lambda c: _data(c.worker(args.get("farm_id"), args.get("worker_id"))))
+    def go(c):
+        data = _data(c.worker(args.get("farm_id"), args.get("worker_id")))
+        return _client_mod.shape_worker(data) if isinstance(data, dict) else data
+    return _run(go)
 
 
 def farm_stats(args) -> str:
