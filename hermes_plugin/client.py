@@ -331,13 +331,36 @@ def shape_worker(worker: dict) -> dict:
         if entry.get("hash") is not None:
             hashrates.append({
                 "algo": entry.get("algo"),
+                "coin": entry.get("coin"),
                 "hash": entry.get("hash"),
                 "unit": "H",
+                "shares": entry.get("shares"),
             })
         if entry.get("dhash") is not None and entry.get("dalgo"):
             hashrates.append({
                 "algo": entry.get("dalgo"),
+                "coin": entry.get("dcoin"),
                 "hash": entry.get("dhash"),
+                "unit": "H",
+                "shares": entry.get("dshares"),
+                "dual": True,
+            })
+
+    # The miner's own per-device hash lists (raw H/s): hashes are
+    # per-GPU, dhashes per mining unit (e.g. per CPU thread).
+    miner_stats = []
+    mstats = worker.get("miners_stats") or {}
+    if isinstance(mstats, dict):
+        for entry in mstats.get("hashrates") or []:
+            if not isinstance(entry, dict):
+                continue
+            miner_stats.append({
+                "miner": entry.get("miner"),
+                "algo": entry.get("algo"),
+                "coin": entry.get("coin"),
+                "hashes": entry.get("hashes"),
+                "dalgo": entry.get("dalgo"),
+                "dhashes": entry.get("dhashes"),
                 "unit": "H",
             })
     if not hashrates:
@@ -417,9 +440,35 @@ def shape_worker(worker: dict) -> dict:
         "version": versions.get("hive"),
         "kernel": versions.get("kernel"),
         "hashrates": hashrates,
+        "miner_stats": miner_stats,
         "gpu_models": [
             g.get("model") or g.get("name") for g in info_rows if isinstance(g, dict)
         ],
+    }
+
+
+def shape_farm_stats(data: dict) -> dict:
+    """Shape a farm-stats payload: hashrate totals by algo and by coin
+    (raw H/s — the API names the value 'hashrate'; the plugin exposes it
+    as 'hash' with unit 'H' like everywhere else) plus the raw device
+    stats block."""
+    if not isinstance(data, dict):
+        return {"hashrates": [], "hashrates_by_coin": [], "stats": {}}
+    by_algo = [{
+        "algo": e.get("algo"),
+        "hash": e.get("hashrate"),
+        "unit": "H",
+    } for e in data.get("hashrates") or [] if isinstance(e, dict)]
+    by_coin = [{
+        "coin": e.get("coin"),
+        "algo": e.get("algo"),
+        "hash": e.get("hashrate"),
+        "unit": "H",
+    } for e in data.get("hashrates_by_coin") or [] if isinstance(e, dict)]
+    return {
+        "hashrates": by_algo,
+        "hashrates_by_coin": by_coin,
+        "stats": data.get("stats") or {},
     }
 
 
@@ -496,7 +545,12 @@ def build_summary(farms: list) -> dict:
         if entry.get("error"):
             row["error"] = entry["error"]
         farm_rows.append(row)
-    return {"farms": farm_rows, "totals": summarize_workers(all_shaped)}
+    return {
+        "farms": farm_rows,
+        "totals": summarize_workers(all_shaped),
+        "hashrate_basis": "raw H/s as reported by the Hive API "
+                          "(the API provides no unit field)",
+    }
 
 
 def shape_farm(farm: dict) -> dict:

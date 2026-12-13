@@ -49,9 +49,9 @@ def real_shaped_payload():
 
 def test_hashrates_come_from_miners_summary_in_raw_hps():
     w = client.shape_worker(real_shaped_payload())
-    assert w["hashrates"][0] == {"algo": "neb", "hash": 400000, "unit": "H"}
+    assert w["hashrates"][0] == {"algo": "neb", "coin": "NEB", "hash": 400000, "unit": "H", "shares": None}
     # dual-mining second algo is surfaced too
-    assert w["hashrates"][1] == {"algo": "randomzecnero", "hash": 10.5, "unit": "H"}
+    assert w["hashrates"][1] == {"algo": "randomzecnero", "coin": None, "hash": 10.5, "unit": "H", "shares": None, "dual": True}
 
 
 def test_gpu_rows_merge_info_and_stats():

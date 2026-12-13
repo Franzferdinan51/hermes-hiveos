@@ -44,14 +44,17 @@ WORKERS = _schema(
 WORKER = _schema(
     "hiveos_worker",
     "Full detail for one Hive OS worker: GPUs with live readings "
-    "(temp/fan/power/hash), hashrates, miner name and version, Hive OS "
-    "and kernel versions, and Hive's own problem flags.",
+    "(temp/fan/power/hash), hashrates with coin and accepted shares, "
+    "the miner's own per-device hash lists, miner name and version, "
+    "Hive OS and kernel versions, and Hive's own problem flags. "
+    "Hashrates are raw H/s as reported by the Hive API.",
     {"farm_id": _INT, "worker_id": _INT},
     required=("farm_id", "worker_id"))
 
 FARM_STATS = _schema(
     "hiveos_farm_stats",
-    "Aggregate stats for one Hive OS farm.",
+    "Aggregate stats for one Hive OS farm: total hashrate by algo and "
+    "by coin (raw H/s), plus device counts and power stats.",
     {"farm_id": _INT},
     required=("farm_id",))
 
@@ -92,7 +95,8 @@ SUMMARY = _schema(
     "One-call fleet summary across ALL farms: each worker's online "
     "status, problem flags, GPU counts, power draw, hashrates, miner "
     "and hottest GPU temp, plus per-farm and fleet totals (workers "
-    "online, GPUs online, total watts, hashrate by algo in raw H/s). "
+    "online, GPUs online, total watts, hashrate by algo). Hashrates "
+    "are raw H/s as reported by the Hive API (it has no unit field). "
     "Use this for 'how is the fleet doing' questions instead of "
     "calling hiveos_farms and hiveos_workers repeatedly.",
     {})

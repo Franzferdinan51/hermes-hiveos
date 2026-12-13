@@ -59,7 +59,7 @@ function fmtHash(h) {
     v /= 1000
     u += 1
   }
-  return `${v.toFixed(v >= 100 ? 0 : 2)} ${units[u]}H/s${h.algo ? ` · ${h.algo}` : ''}`
+  return `${v.toFixed(v >= 100 ? 0 : 2)} ${units[u]}H/s${(h.coin || h.algo) ? ` · ${h.coin || h.algo}` : ''}`
 }
 
 function fmtAgo(date, now) {
@@ -762,7 +762,7 @@ function HivePage() {
             ...Object.values(fleetHashrates).map(h =>
               jsx(StatCard, {
                 key: `${h.algo || ''}-${h.unit || ''}`,
-                label: `Hashrate${h.algo ? ` · ${h.algo}` : ''}`,
+                label: `Hashrate${(h.coin || h.algo) ? ` · ${h.coin || h.algo}` : ''}`,
                 value: fmtHash(h)
               })
             )

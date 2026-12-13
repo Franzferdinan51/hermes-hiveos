@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.8 — 2026-12-13
+
+- Completeness: shaped workers now carry the rest of what the Hive
+  API reports — each hashrate's `coin` and accepted `shares`, plus a
+  `miner_stats` block with the miner's own per-device hash lists
+  (per-GPU `hashes`, per-unit `dhashes` for the dual algo).
+- `hiveos_farm_stats` is shaped now: hashrate totals by algo and by
+  coin alongside the device stats, instead of a raw payload.
+- Units are stated, not implied: the fleet summary carries a
+  `hashrate_basis` note and the tool descriptions say hashrates are
+  raw H/s as reported by the API (which provides no unit field).
+- Dashboard: hashrate labels show the coin (e.g. "1.15 MH/s · NEB")
+  when the API reports one.
+
+
 ## 0.2.7 — 2026-12-13
 
 - Agent data: new `hiveos_summary` tool (and `/hiveos summary`) — a

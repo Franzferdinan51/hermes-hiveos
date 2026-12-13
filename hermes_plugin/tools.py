@@ -109,7 +109,8 @@ def summary(args) -> str:
 
 
 def farm_stats(args) -> str:
-    return _run(lambda c: _data(c.farm_stats(args.get("farm_id"))))
+    return _run(lambda c: _client_mod.shape_farm_stats(
+        _data(c.farm_stats(args.get("farm_id")))))
 
 
 def messages(args) -> str:
