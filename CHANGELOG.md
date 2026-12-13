@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.4 — 2026-12-13
+
+- UX: friendlier error messages (401/403/404, missing token, network
+  failures and FastAPI `detail` bodies are translated to plain advice),
+  with Retry and Dismiss actions on the error banner.
+- UX: clickable Overview stat cards ("Workers online" and "Rigs with
+  problems" jump to the Workers tab), problems-first ordering per farm
+  on Overview, and quieter offline worker names with a wider expand
+  target.
+- UX: readable worker fact labels, power shown in kW at 1000 W and
+  above, relative message timestamps (absolute time on hover) with a
+  loading state, and a "Refreshing…" state on the Refresh button.
+- Settings: "Token set" badge and helper text when a token is saved,
+  and the test-connection result is coloured by outcome.
+
 ## 0.2.3 — 2026-12-13
 
 - Fix: saving settings (and every other POST) failed with a 422 from
