@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.7 — 2026-12-13
+
+- Agent data: new `hiveos_summary` tool (and `/hiveos summary`) — a
+  one-call fleet summary across all farms: per-worker online status,
+  problem flags, GPU counts, power draw, hashrates, miner and hottest
+  GPU temp, with per-farm and fleet totals. Per-farm failures are
+  reported inline instead of failing the whole call.
+- Agent data: `hiveos_workers` summary now includes GPU counts, total
+  power draw and per-algo hashrate totals; `hiveos_messages` (tool)
+  now attributes messages to their worker like the dashboard does.
+  Message shaping is shared between the tools and the dashboard API.
+- Docs: `hiveos_worker` tool description corrected to what the shaped
+  worker actually contains.
+
+
 ## 0.2.6 — 2026-12-13
 
 - Fix: Messages now show which worker each message came from. The API

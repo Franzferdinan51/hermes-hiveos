@@ -423,6 +423,82 @@ def shape_worker(worker: dict) -> dict:
     }
 
 
+def shape_message(message: dict) -> dict:
+    """Compact view of one worker message, shared by tools + dashboard."""
+    keep = ("id", "worker_id", "worker_name", "type", "time", "title",
+            "payload", "command", "cmd_id")
+    row = {k: message.get(k) for k in keep if k in message}
+    wobj = message.get("worker")
+    if isinstance(wobj, dict):
+        # The API nests the worker as an object; keep only id/name so
+        # consumers can attribute the message to its rig.
+        row["worker"] = {"id": wobj.get("id"), "name": wobj.get("name")}
+    return row
+
+
+def summarize_workers(shaped: list) -> dict:
+    """Roll up shaped workers: counts, power, hashrate totals by algo."""
+    hashrates = {}
+    for w in shaped:
+        for h in w.get("hashrates") or []:
+            if not isinstance(h, dict) or h.get("hash") is None:
+                continue
+            key = (h.get("algo"), h.get("unit") or "H")
+            hashrates[key] = hashrates.get(key, 0) + (h.get("hash") or 0)
+    return {
+        "total": len(shaped),
+        "online": sum(1 for w in shaped if w.get("online")),
+        "with_problems": sum(1 for w in shaped if w.get("problems")),
+        "gpus_online": sum(w.get("gpus_online") or 0 for w in shaped),
+        "gpus_offline": sum(w.get("gpus_offline") or 0 for w in shaped),
+        "power_draw_w": sum(w.get("power_draw") or 0 for w in shaped),
+        "hashrates": [
+            {"algo": algo, "hash": total, "unit": unit}
+            for (algo, unit), total in sorted(
+                hashrates.items(), key=lambda kv: (kv[0][0] or "", kv[0][1]))
+        ],
+    }
+
+
+def build_summary(farms: list) -> dict:
+    """Fleet summary for agents: per-farm worker digests + fleet totals.
+
+    `farms` is a list of {"farm": shaped farm, "workers": [raw worker],
+    "error": optional str} as assembled by the caller from the API.
+    """
+    farm_rows = []
+    all_shaped = []
+    for entry in farms:
+        farm = entry.get("farm") or {}
+        shaped = [shape_worker(w) for w in entry.get("workers") or []
+                  if isinstance(w, dict)]
+        all_shaped.extend(shaped)
+        row = {
+            "id": farm.get("id"),
+            "name": farm.get("name"),
+            "summary": summarize_workers(shaped),
+            "workers": [{
+                "id": w.get("id"),
+                "name": w.get("name"),
+                "online": w.get("online"),
+                "problems": w.get("problems"),
+                "gpus_online": w.get("gpus_online"),
+                "gpus_offline": w.get("gpus_offline"),
+                "power_draw": w.get("power_draw"),
+                "hashrates": w.get("hashrates"),
+                "miner": w.get("miner"),
+                "miner_version": w.get("miner_version"),
+                "max_gpu_temp_c": max(
+                    (g.get("temp") for g in w.get("gpus") or []
+                     if g.get("temp") is not None), default=None),
+            } for w in shaped],
+        }
+        if entry.get("error"):
+            row["error"] = entry["error"]
+        farm_rows.append(row)
+    return {"farms": farm_rows, "totals": summarize_workers(all_shaped)}
+
+
 def shape_farm(farm: dict) -> dict:
     return {
         "id": farm.get("id"),

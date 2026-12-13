@@ -73,18 +73,11 @@ def workers(args) -> str:
         data = _data(c.workers(farm_id))
         _expect_list(data, "workers")
         shaped = [_client_mod.shape_worker(w) for w in data if isinstance(w, dict)]
-        online = sum(1 for w in shaped if w.get("online"))
-        problems = sum(1 for w in shaped if w.get("problems"))
-        return {
-            "workers": shaped,
-            "summary": {
-                "total": len(shaped),
-                "online": online,
-                "online_count": online,
-                "problems": problems,
-                "problem_count": problems,
-            },
-        }
+        rollup = _client_mod.summarize_workers(shaped)
+        rollup["online_count"] = rollup["online"]
+        rollup["problems"] = rollup["with_problems"]
+        rollup["problem_count"] = rollup["with_problems"]
+        return {"workers": shaped, "summary": rollup}
     return _run(go)
 
 
@@ -92,6 +85,26 @@ def worker(args) -> str:
     def go(c):
         data = _data(c.worker(args.get("farm_id"), args.get("worker_id")))
         return _client_mod.shape_worker(data) if isinstance(data, dict) else data
+    return _run(go)
+
+
+def summary(args) -> str:
+    def go(c):
+        farms_data = _data(c.farms())
+        _expect_list(farms_data, "farms")
+        entries = []
+        for f in farms_data:
+            if not isinstance(f, dict):
+                continue
+            entry = {"farm": _client_mod.shape_farm(f), "workers": []}
+            try:
+                wdata = _data(c.workers(f.get("id")))
+                _expect_list(wdata, "workers")
+                entry["workers"] = wdata
+            except Exception as exc:  # noqa: BLE001 - per-farm isolation
+                entry["error"] = str(exc)
+            entries.append(entry)
+        return _client_mod.build_summary(entries)
     return _run(go)
 
 
@@ -103,9 +116,7 @@ def messages(args) -> str:
     def go(c):
         data = _data(c.messages(args.get("farm_id")))
         _expect_list(data, "messages")
-        keep = ("id", "worker_id", "worker_name", "type", "time", "title",
-                "payload", "command", "cmd_id")
-        return [{k: m.get(k) for k in keep if k in m}
+        return [_client_mod.shape_message(m)
                 for m in data if isinstance(m, dict)][:50]
     return _run(go)
 
@@ -130,6 +141,7 @@ HANDLERS = {
     "hiveos_workers": workers,
     "hiveos_worker": worker,
     "hiveos_farm_stats": farm_stats,
+    "hiveos_summary": summary,
     "hiveos_messages": messages,
     "hiveos_exec": exec_cmd,
     "hiveos_miner": miner,

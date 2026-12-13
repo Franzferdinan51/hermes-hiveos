@@ -43,8 +43,9 @@ WORKERS = _schema(
 
 WORKER = _schema(
     "hiveos_worker",
-    "Full detail for one Hive OS worker: GPUs, miner stats, overclock, "
-    "network, and recent messages.",
+    "Full detail for one Hive OS worker: GPUs with live readings "
+    "(temp/fan/power/hash), hashrates, miner name and version, Hive OS "
+    "and kernel versions, and Hive's own problem flags.",
     {"farm_id": _INT, "worker_id": _INT},
     required=("farm_id", "worker_id"))
 
@@ -86,4 +87,14 @@ REBOOT = _schema(
     {"farm_id": _INT, "worker_id": _INT},
     required=("farm_id", "worker_id"))
 
-ALL = [STATUS, FARMS, WORKERS, WORKER, FARM_STATS, MESSAGES, EXEC, MINER, REBOOT]
+SUMMARY = _schema(
+    "hiveos_summary",
+    "One-call fleet summary across ALL farms: each worker's online "
+    "status, problem flags, GPU counts, power draw, hashrates, miner "
+    "and hottest GPU temp, plus per-farm and fleet totals (workers "
+    "online, GPUs online, total watts, hashrate by algo in raw H/s). "
+    "Use this for 'how is the fleet doing' questions instead of "
+    "calling hiveos_farms and hiveos_workers repeatedly.",
+    {})
+
+ALL = [STATUS, FARMS, WORKERS, WORKER, FARM_STATS, MESSAGES, SUMMARY, EXEC, MINER, REBOOT]

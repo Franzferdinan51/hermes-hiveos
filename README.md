@@ -21,8 +21,9 @@ shows comes from the Hive OS API at runtime, using the token you provide.
     dashboard refresh interval, the control-actions switch, and a
     connection test.
 - **Agent tools**: `hiveos_status`, `hiveos_farms`, `hiveos_workers`,
-  `hiveos_worker`, `hiveos_farm_stats`, `hiveos_messages`, plus the
-  control tools `hiveos_exec`, `hiveos_miner`, `hiveos_reboot`.
+  `hiveos_worker`, `hiveos_farm_stats`, `hiveos_messages`,
+  `hiveos_summary` (one-call fleet summary with hashrates and totals),
+  plus the control tools `hiveos_exec`, `hiveos_miner`, `hiveos_reboot`.
 - **`/hiveos` slash command** — `status` / `farms` at a glance.
 
 ## Safety model

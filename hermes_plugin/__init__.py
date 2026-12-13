@@ -38,7 +38,9 @@ def _hiveos_command(*args, **kwargs):
         return tools.status({})
     if text == "farms":
         return tools.farms({})
-    return "usage: /hiveos [status|farms] — or open the Hive OS page in the sidebar"
+    if text == "summary":
+        return tools.summary({})
+    return "usage: /hiveos [status|farms|summary] — or open the Hive OS page in the sidebar"
 
 
 def _sync_settings(ctx) -> None:
@@ -98,5 +100,5 @@ def register(ctx) -> None:
     ctx.register_command(
         "hiveos", _hiveos_command,
         description="Hive OS plugin status and quick views",
-        args_hint="[status|farms]")
+        args_hint="[status|farms|summary]")
     _sync_settings(ctx)
