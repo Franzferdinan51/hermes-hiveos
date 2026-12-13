@@ -316,32 +316,85 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def shape_worker(worker: dict) -> dict:
     """Compact, stable view of one worker for tools and the dashboard."""
     stats = worker.get("stats") or {}
-    gpus = worker.get("gpus") or worker.get("gpu_info") or []
+
+    # Hashrates: the API reports them under miners_summary.hashrates with
+    # raw H/s values (there is no top-level "hashrates" field and no unit;
+    # the top-level key exists in fixtures only). A dual-mining entry
+    # carries a second algo in dhash/dalgo.
     hashrates = []
-    for entry in worker.get("hashrates") or []:
-        if isinstance(entry, dict):
+    summary = worker.get("miners_summary") or {}
+    if not isinstance(summary, dict):
+        summary = {}
+    for entry in summary.get("hashrates") or []:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("hash") is not None:
             hashrates.append({
                 "algo": entry.get("algo"),
                 "hash": entry.get("hash"),
-                "unit": entry.get("unit") or entry.get("hash_unit"),
+                "unit": "H",
             })
-    gpu_rows = []
+        if entry.get("dhash") is not None and entry.get("dalgo"):
+            hashrates.append({
+                "algo": entry.get("dalgo"),
+                "hash": entry.get("dhash"),
+                "unit": "H",
+            })
+    if not hashrates:
+        for entry in worker.get("hashrates") or []:
+            if isinstance(entry, dict):
+                hashrates.append({
+                    "algo": entry.get("algo"),
+                    "hash": entry.get("hash"),
+                    "unit": entry.get("unit") or entry.get("hash_unit"),
+                })
+
+    # GPU rows: identity (model) lives in gpu_info, live readings
+    # (temp/fan/power/hash) in gpu_stats. Merge on bus_id, fall back to
+    # position. A raw "gpus" list, when present, is the identity base.
+    info_rows = []
     raw_gpus = worker.get("gpus")
     if not isinstance(raw_gpus, list) or not any(isinstance(g, dict) for g in raw_gpus):
         alt = worker.get("gpu_info")
         if isinstance(alt, list) and any(isinstance(g, dict) for g in alt):
             raw_gpus = alt
     if isinstance(raw_gpus, list):
-        for g in raw_gpus:
-            if not isinstance(g, dict):
-                continue
-            gpu_rows.append({
+        info_rows = [g for g in raw_gpus if isinstance(g, dict)]
+    stat_rows = [g for g in (worker.get("gpu_stats") or []) if isinstance(g, dict)]
+    stat_by_bus = {g.get("bus_id"): g for g in stat_rows if g.get("bus_id")}
+    gpu_rows = []
+    for i, g in enumerate(info_rows):
+        live = stat_by_bus.get(g.get("bus_id")) or (stat_rows[i] if i < len(stat_rows) else {})
+        row = {
+            "name": g.get("name"),
+            "model": g.get("model") or g.get("name"),
+            "temp": live.get("temp", g.get("temp", g.get("temperature"))),
+            "fan": live.get("fan", g.get("fan", g.get("fan_speed"))),
+            "power": live.get("power", g.get("power", g.get("power_draw"))),
+        }
+        if live.get("hash") is not None:
+            row["hash"] = live.get("hash")
+        gpu_rows.append(row)
+    if not gpu_rows:
+        for g in stat_rows:
+            row = {
                 "name": g.get("name"),
                 "model": g.get("model") or g.get("name"),
-                "temp": g.get("temp", g.get("temperature")),
-                "fan": g.get("fan", g.get("fan_speed")),
-                "power": g.get("power", g.get("power_draw")),
-            })
+                "temp": g.get("temp"),
+                "fan": g.get("fan"),
+                "power": g.get("power"),
+            }
+            if g.get("hash") is not None:
+                row["hash"] = g.get("hash")
+            gpu_rows.append(row)
+
+    versions = worker.get("versions") or {}
+    summary0 = {}
+    for entry in summary.get("hashrates") or []:
+        if isinstance(entry, dict):
+            summary0 = entry
+            break
+
     return {
         "gpus": gpu_rows,
         "id": worker.get("id"),
@@ -359,9 +412,13 @@ def shape_worker(worker: dict) -> dict:
         "low_accept_rate": bool(stats.get("low_asr")),
         "miner_start_time": stats.get("miner_start_time"),
         "stats_time": stats.get("stats_time"),
+        "miner": summary0.get("miner"),
+        "miner_version": summary0.get("ver"),
+        "version": versions.get("hive"),
+        "kernel": versions.get("kernel"),
         "hashrates": hashrates,
         "gpu_models": [
-            g.get("model") or g.get("name") for g in gpus if isinstance(g, dict)
+            g.get("model") or g.get("name") for g in info_rows if isinstance(g, dict)
         ],
     }
 

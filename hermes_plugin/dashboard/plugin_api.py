@@ -158,7 +158,10 @@ def workers(farm_id: int, fresh: int = 0) -> dict:
 
 @router.get("/farms/{farm_id}/workers/{worker_id}")
 def worker(farm_id: int, worker_id: int) -> dict:
-    return {"worker": _call(lambda c: _data(c.worker(farm_id, worker_id)))}
+    data = _call(lambda c: _data(c.worker(farm_id, worker_id)))
+    if isinstance(data, dict):
+        return {"worker": _client_mod.shape_worker(data)}
+    raise HTTPException(status_code=502, detail="unexpected API response shape: expected a worker object")
 
 
 @router.get("/farms/{farm_id}/stats")
