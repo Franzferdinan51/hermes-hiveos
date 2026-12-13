@@ -14,6 +14,17 @@
   loading state, and a "Refreshing…" state on the Refresh button.
 - Settings: "Token set" badge and helper text when a token is saved,
   and the test-connection result is coloured by outcome.
+- Data accuracy: hashrates now come from miners_summary (the API has
+  no top-level hashrates field, so none ever displayed), GPU detail
+  rows merge gpu_stats readings (temp/fan/power/hash) with gpu_info
+  identity, and worker facts are populated from versions/miners_summary.
+- Data accuracy: the worker-detail route and tool now return the
+  shaped worker like the list does, instead of the raw API payload
+  (which included the rig's Hive password field).
+- Fix: unrecognised errors now fall back to a generic friendly line
+  instead of raw error text, the 404 advice only fires for a real
+  backend 404, and re-clicking the selected farm on the Messages tab
+  refetches instead of stranding the loading state.
 
 ## 0.2.3 — 2026-12-13
 

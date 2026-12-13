@@ -53,7 +53,7 @@ function fmtHash(h) {
   let v = Number(h.hash)
   let u = 0
   const given = (h.unit || '').toUpperCase()
-  const startAt = units.findIndex(x => given.startsWith(x))
+  const startAt = units.findIndex((x, i) => i > 0 && given.startsWith(x))
   if (startAt > 0) u = startAt
   while (v >= 1000 && u < units.length - 1) {
     v /= 1000
@@ -80,44 +80,56 @@ function fmtPower(w) {
 }
 
 function friendlyError(e) {
-  let text = String((e && e.message) || String(e))
+  let text = String((e && e.message) || e)
   const prefix = "Error invoking remote method 'hermes:api': Error:"
   if (text.startsWith(prefix)) text = text.slice(prefix.length).trimStart()
-  const map = t => {
-    if (!t) return null
-    if (t.includes('no Hive OS API token configured')) return 'No API token saved yet — add one on the Settings tab.'
-    if (t.includes('401') || t.includes('Unauthorized')) return 'Hive OS rejected the token (401). Check the token on the Settings tab.'
-    if (t.includes('403')) return 'Hive OS refused the request (403). The token may lack access to that farm.'
-    if (t.includes('404')) return 'The plugin backend did not recognise that request (404). Try Reload desktop plugins from the command palette.'
-    if (t.includes('Failed to fetch') || t.includes('NetworkError') || t.includes('ECONNREFUSED')) return 'Cannot reach the plugin backend. Is the Hermes gateway running?'
-    return null
-  }
-  const before = map(text)
-  if (before) return before
-  let extracted = null
+  const statusMatch = text.match(/^(\d{3}):/)
+  const status = statusMatch ? Number(statusMatch[1]) : null
+  // Pull a FastAPI detail (a string, or a validation-error array) out of
+  // the body when there is one.
+  let detail = null
   try {
     const start = text.indexOf('{')
     const end = text.lastIndexOf('}')
     if (start >= 0 && end > start) {
       const obj = JSON.parse(text.slice(start, end + 1))
       if (obj && 'detail' in obj) {
-        if (typeof obj.detail === 'string') extracted = obj.detail
-        else if (Array.isArray(obj.detail)) extracted = obj.detail.map(d => (d && d.msg) || '').filter(Boolean).join(', ')
+        if (typeof obj.detail === 'string') detail = obj.detail
+        else if (Array.isArray(obj.detail)) {
+          detail = obj.detail.map(d => (d && d.msg) || '').filter(Boolean).join(', ')
+        }
       }
     }
   } catch (_) {}
-  if (extracted) {
-    const after = map(extracted)
-    if (after) return after
-    return extracted.trim().slice(0, 200)
+  const hay = detail || text
+  if (hay.includes('no Hive OS API token configured')) {
+    return 'No API token saved yet \u2014 add one on the Settings tab.'
   }
-  return text.trim().slice(0, 200)
+  if (hay.includes('Failed to fetch') || hay.includes('NetworkError') || hay.includes('ECONNREFUSED')) {
+    return 'Cannot reach the plugin backend. Is the Hermes gateway running?'
+  }
+  if (status === 404) {
+    return 'The plugin backend did not recognise that request (404). Try Reload desktop plugins from the command palette.'
+  }
+  // Messages written by this plugin's own backend/client are already
+  // plain-language and safe to show verbatim. Anything else (raw
+  // upstream or framework text) falls through to a generic line, so no
+  // raw error dump can reach the page.
+  if (detail && (
+    detail.startsWith('Hive OS') ||
+    detail.startsWith('could not reach the Hive OS API') ||
+    detail.startsWith('control actions are disabled') ||
+    detail.startsWith('unexpected API response shape')
+  )) {
+    return detail
+  }
+  return 'Something went wrong talking to Hive OS. Try Refresh \u2014 if it keeps happening, check the Settings tab.'
 }
 
 const FACT_LABELS = {
   miner: 'Miner',
   miner_version: 'Miner version',
-  version: 'Firmware',
+  version: 'Hive OS',
   os: 'OS',
   kernel: 'Kernel',
   image_version: 'Image',
@@ -136,7 +148,8 @@ function detailGpuRows(detail, worker) {
     model: gpuField(g, ['model', 'name']),
     temp: gpuField(g, ['temp', 'temperature']),
     fan: gpuField(g, ['fan', 'fan_speed']),
-    power: gpuField(g, ['power', 'power_draw'])
+    power: gpuField(g, ['power', 'power_draw']),
+    hash: gpuField(g, ['hash'])
   }))
 }
 
@@ -280,7 +293,8 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
                         g.model != null ? jsx('span', { children: String(g.model) }) : null,
                         g.temp != null ? jsx('span', { children: `${g.temp}°C` }) : null,
                         g.fan != null ? jsx('span', { children: `fan ${g.fan}` }) : null,
-                        g.power != null ? jsx('span', { children: fmtPower(g.power) }) : null
+                        g.power != null ? jsx('span', { children: fmtPower(g.power) }) : null,
+                        g.hash != null ? jsx('span', { children: fmtHash({ hash: g.hash, unit: 'H' }) }) : null
                       ]
                     })
                   )
@@ -502,22 +516,26 @@ function HivePage() {
     }
   }, [tab, settings])
 
+  const loadMessages = useCallback((farmId) => {
+    if (!farmId) {
+      setMessages([])
+      setMessagesLoading(false)
+      return
+    }
+    const reqId = ++msgReqRef.current
+    setMessages([])
+    setMessagesLoading(true)
+    rest(`/farms/${farmId}/messages`)
+      .then(d => { if (msgReqRef.current === reqId) setMessages(d.messages || []) })
+      .catch(e => { if (msgReqRef.current === reqId) setError(friendlyError(e)) })
+      .finally(() => { if (msgReqRef.current === reqId) setMessagesLoading(false) })
+  }, [])
+
   useEffect(() => {
     if (tab === 'messages') {
-      const farmId = farmSel || (farms[0] && farms[0].id)
-      setMessages([])
-      if (farmId) {
-        const reqId = ++msgReqRef.current
-        setMessagesLoading(true)
-        rest(`/farms/${farmId}/messages`)
-          .then(d => { if (msgReqRef.current === reqId) setMessages(d.messages || []) })
-          .catch(e => { if (msgReqRef.current === reqId) setError(friendlyError(e)) })
-          .finally(() => { if (msgReqRef.current === reqId) setMessagesLoading(false) })
-      } else {
-        setMessagesLoading(false)
-      }
+      loadMessages(farmSel || (farms[0] && farms[0].id))
     }
-  }, [tab, farmSel, farms])
+  }, [tab, farmSel, farms, loadMessages])
 
   const allWorkers = farms.flatMap(f => (workersByFarm[f.id] || []).map(w => ({ ...w, farmId: f.id, farmName: f.name })))
   const filteredWorkers = allWorkers.filter(w => {
@@ -786,7 +804,11 @@ function HivePage() {
             jsx('button', {
               key: f.id, type: 'button',
               className: tabCls((farmSel || (farms[0] && farms[0].id)) === f.id),
-              onClick: () => { ++msgReqRef.current; setMessages([]); setFarmSel(f.id) },
+              onClick: () => {
+                const current = farmSel || (farms[0] && farms[0].id)
+                setFarmSel(f.id)
+                if (current === f.id) loadMessages(f.id)
+              },
               children: f.name || `farm ${f.id}`
             })
           )
