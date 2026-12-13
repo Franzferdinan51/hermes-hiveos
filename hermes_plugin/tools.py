@@ -13,12 +13,30 @@ import json
 from . import client as _client_mod
 
 
+def _redact(text) -> str:
+    try:
+        token = str(_client_mod.load_settings().get("api_token") or "")
+    except Exception:
+        token = ""
+    return str(text).replace(token, "[REDACTED]") if token else str(text)
+
+
 def _run(fn) -> str:
     try:
         result = fn(_client_mod.HiveClient())
-        return json.dumps(result, indent=2, default=str)
+        return _redact(json.dumps(result, indent=2, default=str))
     except Exception as exc:  # noqa: BLE001 - surface as tool text
-        return f"error: {exc}"
+        return f"error: {_redact(exc)}"
+
+
+class _ShapeError(RuntimeError):
+    pass
+
+
+def _expect_list(data, what="items"):
+    if not isinstance(data, list):
+        raise _ShapeError(f"unexpected API response shape: expected a list of {what}")
+    return data
 
 
 def _data(payload):
@@ -37,15 +55,14 @@ def status(args) -> str:
             "control_actions_enabled": s["allow_control"],
         }, indent=2)
     except Exception as exc:  # noqa: BLE001
-        return f"error: {exc}"
+        return f"error: {_redact(exc)}"
 
 
 def farms(args) -> str:
     def go(c):
         data = _data(c.farms())
-        if isinstance(data, list):
-            return [_client_mod.shape_farm(f) for f in data if isinstance(f, dict)]
-        return data
+        _expect_list(data, "farms")
+        return [_client_mod.shape_farm(f) for f in data if isinstance(f, dict)]
     return _run(go)
 
 
@@ -54,9 +71,20 @@ def workers(args) -> str:
 
     def go(c):
         data = _data(c.workers(farm_id))
-        if isinstance(data, list):
-            return [_client_mod.shape_worker(w) for w in data if isinstance(w, dict)]
-        return data
+        _expect_list(data, "workers")
+        shaped = [_client_mod.shape_worker(w) for w in data if isinstance(w, dict)]
+        online = sum(1 for w in shaped if w.get("online"))
+        problems = sum(1 for w in shaped if w.get("problems"))
+        return {
+            "workers": shaped,
+            "summary": {
+                "total": len(shaped),
+                "online": online,
+                "online_count": online,
+                "problems": problems,
+                "problem_count": problems,
+            },
+        }
     return _run(go)
 
 
@@ -71,12 +99,11 @@ def farm_stats(args) -> str:
 def messages(args) -> str:
     def go(c):
         data = _data(c.messages(args.get("farm_id")))
-        if isinstance(data, list):
-            keep = ("id", "worker_id", "worker_name", "type", "time", "title",
-                    "payload", "command", "cmd_id")
-            return [{k: m.get(k) for k in keep if k in m}
-                    for m in data if isinstance(m, dict)][:50]
-        return data
+        _expect_list(data, "messages")
+        keep = ("id", "worker_id", "worker_name", "type", "time", "title",
+                "payload", "command", "cmd_id")
+        return [{k: m.get(k) for k in keep if k in m}
+                for m in data if isinstance(m, dict)][:50]
     return _run(go)
 
 

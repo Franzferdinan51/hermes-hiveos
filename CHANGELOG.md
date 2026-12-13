@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.2.0
+
+- Security: `api_base` validated (https, no credentials/query/fragment,
+  host must be `api2.hiveos.farm` unless `HIVEOS_ALLOW_CUSTOM_API_BASE=1`);
+  token tail no longer exposed anywhere; upstream error bodies are never
+  surfaced and the configured token is stripped from error text; settings
+  written atomically with 0600 file / 0700 directory permissions; a
+  settings-generation counter invalidates dashboard caches on any settings
+  change; config sync only seeds settings on first run and never syncs
+  `allow_control`.
+- Dashboard API: `/messages` now uses the TTL cache; non-list farms/workers
+  payloads return a clear "unexpected API response shape" error.
+- Workers: per-GPU detail (`gpus`) in shaped output; expandable worker
+  detail panel with GPU rows and miner/version facts; per-farm worker load
+  errors shown on that farm; exec console (when control is enabled) with a
+  jump to Messages; search by name and "problems only" filter; fleet
+  hashrate summary per algorithm on Overview.
+- UX: loading skeleton, "Updated x ago" (15s tick, absolute time on hover),
+  empty states, connection status dot, token show/hide toggle, Save only
+  when dirty, accessibility (labelled inputs, `aria-selected` tabs,
+  `role="alert"` errors, stale-response guards).
+- Tools: `hiveos_workers` returns shaped workers plus an online/problem
+  summary.

@@ -57,7 +57,90 @@ def test_settings_route_masks_token(tmp_path, monkeypatch):
     body = plugin_api.SettingsBody(api_token="route-token-5555", poll_seconds=60)
     saved = plugin_api.post_settings(body)
     assert saved["api_token_set"] is True
-    assert saved["api_token_tail"] == "5555"
+    assert "api_token_tail" not in saved
+    assert "5555" not in str(saved)
     assert "route-token-5555" not in str(saved)
     got = plugin_api.get_settings()
     assert got["poll_seconds"] == 60
+
+
+def _counting_stub():
+    class Counting:
+        calls = {"farms": 0, "workers": 0, "messages": 0}
+        payload = "ok"
+        def farms(self):
+            type(self).calls["farms"] += 1
+            return {"data": [{"id": 1, "name": "farm-a"}]} if type(self).payload == "ok" else {"data": {"x": 1}}
+        def workers(self, farm_id):
+            type(self).calls["workers"] += 1
+            return {"data": []} if type(self).payload == "ok" else {"data": 42}
+        def messages(self, farm_id):
+            type(self).calls["messages"] += 1
+            return {"data": [{"id": 1, "type": "info", "title": "hi"}]}
+    return Counting
+
+
+def test_messages_route_cached(tmp_path, monkeypatch):
+    monkeypatch.setenv("HIVEOS_PLUGIN_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.delenv("HIVEOS_API_TOKEN", raising=False)
+    client._settings_cache = None
+    plugin_api._cache_clear()
+    Stub = _counting_stub()
+    plugin_api._client = lambda: Stub()
+    try:
+        assert plugin_api.messages(1)["messages"][0]["title"] == "hi"
+        assert plugin_api.messages(1)["messages"][0]["title"] == "hi"
+        assert Stub.calls["messages"] == 1
+        plugin_api.messages(1, fresh=1)
+        assert Stub.calls["messages"] == 2
+    finally:
+        plugin_api._client = lambda: client.HiveClient()
+
+
+def test_settings_generation_invalidates_cache(tmp_path, monkeypatch):
+    monkeypatch.setenv("HIVEOS_PLUGIN_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.delenv("HIVEOS_API_TOKEN", raising=False)
+    client._settings_cache = None
+    plugin_api._cache_clear()
+    Stub = _counting_stub()
+    plugin_api._client = lambda: Stub()
+    try:
+        plugin_api.farms()
+        plugin_api.farms()
+        assert Stub.calls["farms"] == 1
+        client.save_settings({"poll_seconds": 33})
+        plugin_api.farms()
+        assert Stub.calls["farms"] == 2
+    finally:
+        plugin_api._client = lambda: client.HiveClient()
+
+
+def test_unexpected_shape_farams_and_workers(tmp_path, monkeypatch):
+    import pytest as _pytest
+    monkeypatch.setenv("HIVEOS_PLUGIN_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.delenv("HIVEOS_API_TOKEN", raising=False)
+    client._settings_cache = None
+    plugin_api._cache_clear()
+    Stub = _counting_stub()
+    Stub.payload = "bad"
+    plugin_api._client = lambda: Stub()
+    try:
+        with _pytest.raises(Exception) as ei:
+            plugin_api.farms()
+        assert "unexpected API response shape" in str(ei.value.detail)
+        with _pytest.raises(Exception) as ei2:
+            plugin_api.workers(1)
+        assert "unexpected API response shape" in str(ei2.value.detail)
+    finally:
+        plugin_api._client = lambda: client.HiveClient()
+
+
+def test_post_settings_bad_api_base_400(tmp_path, monkeypatch):
+    import pytest as _pytest
+    monkeypatch.setenv("HIVEOS_PLUGIN_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.delenv("HIVEOS_API_TOKEN", raising=False)
+    client._settings_cache = None
+    body = plugin_api.SettingsBody(api_base="https://evil.example.com/x")
+    with _pytest.raises(Exception) as ei:
+        plugin_api.post_settings(body)
+    assert ei.value.status_code == 400

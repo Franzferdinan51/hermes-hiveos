@@ -34,8 +34,12 @@ shows comes from the Hive OS API at runtime, using the token you provide.
 - **Your token stays yours.** It is stored in
   `<hermes home>/hiveos-plugin/settings.json` with `0600` permissions
   (or read from the `HIVEOS_API_TOKEN` environment variable). The
-  dashboard API only ever reports whether a token is set and its last
-  4 characters. Nothing is sent anywhere except the Hive OS API.
+  dashboard API only ever reports whether a token is set (never any
+  characters of it). Nothing is sent anywhere except the Hive OS API.
+  The API base must be `https` on `api2.hiveos.farm`; a custom base is
+  rejected unless you explicitly opt in with the environment variable
+  `HIVEOS_ALLOW_CUSTOM_API_BASE=1` (advanced, trusted endpoints only) —
+  this prevents the bearer token from being sent to an arbitrary host.
 - **No wallet tooling.** The plugin never touches wallets, flight-sheet
   wallet settings, or payouts.
 

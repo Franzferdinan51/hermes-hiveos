@@ -42,10 +42,10 @@ def _hiveos_command(*args, **kwargs):
 
 
 def _sync_settings(ctx) -> None:
-    """Best-effort: seed the settings store from the plugin config the
-    host collected via plugin.yaml's config_schema (e.g. when the user
-    filled the token in Hermes' own plugin settings form). Never raises
-    and never overwrites a token the plugin already has."""
+    """Seed settings from plugin config ONLY on first run (settings file
+    absent). Afterwards the settings file is the single source of truth;
+    config sync must never override dashboard choices and must never
+    sync allow_control. Never raises."""
     try:
         cfg = None
         for getter in ("get_config", "config"):
@@ -66,17 +66,17 @@ def _sync_settings(ctx) -> None:
             return
         from . import client
 
-        current = client.load_settings()
+        if client.settings_path().exists():
+            return
         updates = {}
         token = str(entry.get("api_token") or "").strip()
-        if token and not current.get("api_token"):
+        if token:
             updates["api_token"] = token
         if entry.get("api_base"):
             updates["api_base"] = str(entry["api_base"])
         if entry.get("poll_seconds"):
             updates["poll_seconds"] = entry["poll_seconds"]
-        if "allow_control" in entry:
-            updates["allow_control"] = bool(entry["allow_control"])
+        # Never sync allow_control: the dashboard setting is authoritative.
         if updates:
             client.save_settings(updates)
     except Exception:  # noqa: BLE001 - config sync is best-effort

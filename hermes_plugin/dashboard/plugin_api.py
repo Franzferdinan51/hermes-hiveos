@@ -43,7 +43,13 @@ _cache: dict = {}
 _cache_lock = threading.Lock()
 
 
+def _gen():
+    fn = getattr(_client_mod, "get_settings_generation", None)
+    return fn() if callable(fn) else 0
+
+
 def _cache_get(name: str):
+    name = f"{_gen()}:{name}"
     with _cache_lock:
         hit = _cache.get(name)
     if hit is None:
@@ -56,9 +62,12 @@ def _cache_get(name: str):
     return data
 
 
-def _cache_put(name: str, data) -> None:
+def _cache_put(name: str, data, generation=None) -> None:
+    gen = _gen() if generation is None else generation
+    if gen != _gen():
+        return
     with _cache_lock:
-        _cache[name] = (time.monotonic(), data)
+        _cache[f"{gen}:{name}"] = (time.monotonic(), data)
 
 
 def _cache_clear() -> None:
@@ -73,8 +82,23 @@ def _client():
 def _call(fn):
     try:
         return fn(_client())
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=str(exc))
+        detail = str(exc)
+        try:
+            token = str(_client_mod.load_settings().get("api_token") or "")
+        except Exception:
+            token = ""
+        if token:
+            detail = detail.replace(token, "[REDACTED]")
+        raise HTTPException(status_code=502, detail=detail)
+
+
+def _expect_list(data):
+    if not isinstance(data, list):
+        raise HTTPException(status_code=502, detail="unexpected API response shape: expected a list")
+    return data
 
 
 def _data(payload):
@@ -84,12 +108,14 @@ def _data(payload):
 
 
 def _cached(name: str, fresh: int, fn):
+    generation = _gen()
     if not fresh:
         hit = _cache_get(name)
         if hit is not None:
             return hit
     result = _call(fn)
-    _cache_put(name, result)
+    if generation == _gen():
+        _cache_put(name, result, generation=generation)
     return result
 
 
@@ -115,7 +141,7 @@ def farms(fresh: int = 0) -> dict:
         if isinstance(data, list):
             return {"farms": [_client_mod.shape_farm(f) for f in data
                               if isinstance(f, dict)]}
-        return {"farms": []}
+        raise HTTPException(status_code=502, detail="unexpected API response shape: expected a list of farms")
     return _cached("farms", fresh, go)
 
 
@@ -126,7 +152,7 @@ def workers(farm_id: int, fresh: int = 0) -> dict:
         if isinstance(data, list):
             return {"workers": [_client_mod.shape_worker(w) for w in data
                                 if isinstance(w, dict)]}
-        return {"workers": []}
+        raise HTTPException(status_code=502, detail="unexpected API response shape: expected a list of workers")
     return _cached(f"workers:{farm_id}", fresh, go)
 
 
@@ -142,7 +168,7 @@ def farm_stats(farm_id: int, fresh: int = 0) -> dict:
 
 
 @router.get("/farms/{farm_id}/messages")
-def messages(farm_id: int) -> dict:
+def messages(farm_id: int, fresh: int = 0) -> dict:
     def go(c):
         data = _data(c.messages(farm_id))
         if isinstance(data, list):
@@ -150,8 +176,8 @@ def messages(farm_id: int) -> dict:
                     "payload", "command", "cmd_id")
             return {"messages": [{k: m.get(k) for k in keep if k in m}
                                  for m in data if isinstance(m, dict)][:50]}
-        return {"messages": []}
-    return _call(go)
+        raise HTTPException(status_code=502, detail="unexpected API response shape: expected a list of messages")
+    return _cached(f"messages:{farm_id}", fresh, go)
 
 
 class SettingsBody(BaseModel):
@@ -169,7 +195,10 @@ def get_settings() -> dict:
 @router.post("/settings")
 def post_settings(body: SettingsBody) -> dict:
     values = {k: v for k, v in body.model_dump().items() if v is not None}
-    saved = _client_mod.save_settings(values)
+    try:
+        saved = _client_mod.save_settings(values)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     _cache_clear()
     return _client_mod.public_settings(saved)
 
@@ -179,8 +208,9 @@ def test_connection() -> dict:
     """One live call against the API to prove the token works."""
     def go(c):
         data = _data(c.farms())
-        count = len(data) if isinstance(data, list) else 0
-        return {"ok": True, "farms": count}
+        if not isinstance(data, list):
+            raise HTTPException(status_code=502, detail="unexpected API response shape: expected a list of farms")
+        return {"ok": True, "farms": len(data)}
     return _call(go)
 
 

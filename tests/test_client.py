@@ -84,7 +84,8 @@ def test_settings_roundtrip_and_masking():
     assert loaded["poll_seconds"] == 45
     pub = client.public_settings(loaded)
     assert pub["api_token_set"] is True
-    assert pub["api_token_tail"] == "abcd"
+    assert "api_token_tail" not in pub
+    assert "abcd" not in json.dumps(pub)
     assert "secret-token-abcd" not in json.dumps(pub)
 
 
@@ -119,3 +120,87 @@ def test_shape_worker_flags():
     assert shaped["problems"] == ["overload", "missed_unit"]
     assert shaped["gpus_offline"] == 2
     assert shaped["hashrates"][0]["algo"] == "kawpow"
+
+
+def test_shape_worker_gpus_from_gpus_field():
+    worker = {"id": 1, "stats": {"online": True},
+              "gpus": [{"name": "GPU A", "model": "RTX 3080", "temp": 61,
+                        "fan": 80, "power": 220},
+                       {"name": "GPU B", "temperature": 55, "fan_speed": 50,
+                        "power_draw": 180},
+                       "junk", 42]}
+    shaped = client.shape_worker(worker)
+    assert shaped["gpus"][0] == {"name": "GPU A", "model": "RTX 3080",
+                                  "temp": 61, "fan": 80, "power": 220}
+    assert shaped["gpus"][1]["temp"] == 55
+    assert shaped["gpus"][1]["fan"] == 50
+    assert shaped["gpus"][1]["power"] == 180
+    assert len(shaped["gpus"]) == 2
+
+
+def test_shape_worker_gpus_from_gpu_info_and_defensive():
+    worker = {"id": 2, "gpu_info": [{"model": "RX 6800", "temp": 70}]}
+    assert client.shape_worker(worker)["gpus"][0]["model"] == "RX 6800"
+    bad = {"id": 3, "gpus": "nope", "gpu_info": {"x": 1}}
+    assert client.shape_worker(bad)["gpus"] == []
+    assert client.shape_worker({})["gpus"] == []
+
+
+def test_validate_api_base_rejects_exfiltration_hosts():
+    for bad in ("http://api2.hiveos.farm/api/v2",
+                "https://evil.example.com/api",
+                "https://user:pass@api2.hiveos.farm/api",
+                "https://api2.hiveos.farm/api?x=1",
+                "https://api2.hiveos.farm/api#frag"):
+        with pytest.raises(ValueError):
+            client.validate_api_base(bad)
+    assert client.validate_api_base(client.DEFAULT_API_BASE) == client.DEFAULT_API_BASE
+
+
+def test_validate_api_base_custom_opt_in(monkeypatch):
+    with pytest.raises(ValueError):
+        client.validate_api_base("https://staging.example.com/api")
+    monkeypatch.setenv("HIVEOS_ALLOW_CUSTOM_API_BASE", "1")
+    assert client.validate_api_base("https://staging.example.com/api") == "https://staging.example.com/api"
+    # credentials still rejected even with opt-in
+    with pytest.raises(ValueError):
+        client.validate_api_base("https://u:p@staging.example.com/api")
+
+
+def test_save_settings_rejects_bad_base_and_bumps_generation():
+    gen0 = client.get_settings_generation()
+    with pytest.raises(ValueError):
+        client.save_settings({"api_base": "https://evil.example.com"})
+    assert client.get_settings_generation() == gen0
+    client.save_settings({"poll_seconds": 31})
+    assert client.get_settings_generation() == gen0 + 1
+
+
+def test_settings_file_permissions(tmp_path):
+    path = tmp_path / "sub" / "settings.json"
+    import os
+    os.environ["HIVEOS_PLUGIN_SETTINGS"] = str(path)
+    client._settings_cache = None
+    client.save_settings({"api_token": "perm-token-1234"})
+    assert oct(path.stat().st_mode)[-3:] == "600"
+    assert oct(path.parent.stat().st_mode)[-3:] == "700"
+
+
+def test_http_error_body_never_surfaced_and_token_redacted():
+    import io
+    import urllib.error
+
+    class BoomOpener:
+        def open(self, req, timeout=None):
+            body = b"upstream secret body test-token-1234"
+            raise urllib.error.HTTPError(req.full_url, 500, "Boom", hdrs=None,
+                                         fp=io.BytesIO(body))
+    settings = client.default_settings()
+    settings["api_token"] = "test-token-1234"
+    c = client.HiveClient(settings=settings, opener=BoomOpener())
+    with pytest.raises(client.HiveError) as ei:
+        c.farms()
+    msg = str(ei.value)
+    assert "secret body" not in msg
+    assert "test-token-1234" not in msg
+    assert "500" in msg

@@ -64,6 +64,34 @@ function fmtHash(h) {
   return `${v.toFixed(v >= 100 ? 0 : 2)} ${units[u]}H/s${h.algo ? ` · ${h.algo}` : ''}`
 }
 
+function fmtAgo(date, now) {
+  if (!date) return ''
+  const secs = Math.max(0, Math.round(((now || new Date()) - date) / 1000))
+  if (secs < 5) return 'just now'
+  if (secs < 60) return `${secs}s ago`
+  const mins = Math.floor(secs / 60)
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
+
+function gpuField(g, keys) {
+  for (const k of keys) { if (g && g[k] != null) return g[k] }
+  return null
+}
+
+function detailGpuRows(detail, worker) {
+  const src = (detail && (detail.gpus || detail.gpu_info)) || (worker && worker.gpus) || []
+  if (!Array.isArray(src)) return []
+  return src.filter(g => g && typeof g === 'object').map(g => ({
+    model: gpuField(g, ['model', 'name']),
+    temp: gpuField(g, ['temp', 'temperature']),
+    fan: gpuField(g, ['fan', 'fan_speed']),
+    power: gpuField(g, ['power', 'power_draw'])
+  }))
+}
+
 const PROBLEM_LABELS = {
   overload: 'Overload',
   missed_unit: 'Missed unit',
@@ -134,15 +162,142 @@ function StatCard({ label, value, sub }) {
   })
 }
 
-function WorkerRow({ worker, controls, onControl, busy }) {
+function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }) {
   const w = worker
+  const [expanded, setExpanded] = useState(false)
+  const [detail, setDetail] = useState(null)
+  const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const [cmd, setCmd] = useState('')
+  const [execMsg, setExecMsg] = useState('')
+  const [execBusy, setExecBusy] = useState(false)
+
+  const toggle = () => {
+    const next = !expanded
+    setExpanded(next)
+    if (next && farmId != null && w.id != null) {
+      setDetailLoading(true)
+      setDetailError('')
+      rest(`/farms/${farmId}/workers/${w.id}`)
+        .then(d => setDetail(d && d.worker ? d.worker : d))
+        .catch(e => setDetailError(String((e && e.message) || e)))
+        .finally(() => setDetailLoading(false))
+    }
+  }
+
+  const runExec = async () => {
+    if (!cmd.trim()) return
+    setExecBusy(true)
+    setExecMsg('')
+    try {
+      await post(`/farms/${farmId}/workers/${w.id}/exec`, { cmd: cmd.trim() })
+      setExecMsg('Command sent. Output lands in Messages for this farm.')
+    } catch (e) {
+      setExecMsg(`Failed: ${String((e && e.message) || e)}`)
+    } finally {
+      setExecBusy(false)
+    }
+  }
+
+  const gpuRows = detailGpuRows(detail, w)
+  const factSource = detail || w
+  const facts = ['miner', 'miner_version', 'version', 'os', 'kernel', 'image_version', 'agent_version']
+    .filter(k => factSource && factSource[k] != null && factSource[k] !== '')
+    .map(k => {
+      const v = factSource[k]
+      return [k, (v && typeof v === 'object') ? JSON.stringify(v) : String(v)]
+    })
+
+  const detailPanel = expanded
+    ? jsxs('div', {
+        className: 'flex flex-col gap-2 border-t border-white/10 pt-2',
+        children: [
+          detailLoading ? jsx('div', { className: 'text-[13px] opacity-60', children: 'Loading worker detail…' }) : null,
+          detailError ? jsx('div', { className: 'text-[13px] text-red-300', children: `Detail failed: ${detailError}` }) : null,
+          gpuRows.length
+            ? jsxs('div', {
+                className: 'flex flex-col gap-1 text-[13px]',
+                children: [
+                  jsx('div', { className: sectionTitleCls, children: 'GPUs' }),
+                  ...gpuRows.map((g, i) =>
+                    jsx('div', {
+                      key: i, className: 'flex flex-wrap gap-x-4',
+                      children: [
+                        g.model != null ? jsx('span', { children: String(g.model) }) : null,
+                        g.temp != null ? jsx('span', { children: `${g.temp}°C` }) : null,
+                        g.fan != null ? jsx('span', { children: `fan ${g.fan}` }) : null,
+                        g.power != null ? jsx('span', { children: `${g.power} W` }) : null
+                      ]
+                    })
+                  )
+                ]
+              })
+            : null,
+          facts.length
+            ? jsxs('div', {
+                className: 'flex flex-col gap-1 text-[13px] opacity-80',
+                children: [
+                  jsx('div', { className: sectionTitleCls, children: 'Facts' }),
+                  ...facts.map(([k, v]) => jsx('div', { key: k, children: `${k}: ${v}` }))
+                ]
+              })
+            : null,
+          !detailLoading && !detailError && !gpuRows.length && !facts.length
+            ? jsx('div', { className: 'text-[13px] opacity-60', children: 'No GPU detail reported.' })
+            : null
+        ]
+      })
+    : null
+
+  const execConsole = controls
+    ? jsxs('div', {
+        className: 'flex flex-col gap-1.5 pt-1',
+        children: [
+          jsxs('div', {
+            className: 'flex gap-2',
+            children: [
+              jsx('input', {
+                className: inputCls, type: 'text', value: cmd,
+                placeholder: 'Shell command…', 'aria-label': `Exec command for ${w.name || w.id}`,
+                onChange: e => setCmd(e.target.value)
+              }),
+              jsx('button', {
+                type: 'button', className: btnCls, disabled: execBusy || busy || !cmd.trim(),
+                onClick: runExec, children: 'Run'
+              })
+            ]
+          }),
+          execMsg
+            ? jsxs('div', {
+                className: 'flex flex-wrap items-center gap-2 text-xs opacity-80',
+                children: [
+                  jsx('span', { children: execMsg }),
+                  execMsg.startsWith('Command sent')
+                    ? jsx('button', {
+                        type: 'button', className: btnCls,
+                        onClick: () => onShowMessages && onShowMessages(farmId),
+                        children: 'Open Messages'
+                      })
+                    : null
+                ]
+              })
+            : null
+        ]
+      })
+    : null
+
   return jsxs('div', {
     className: cardCls,
     children: [
       jsxs('div', {
         className: 'flex flex-wrap items-center gap-2',
         children: [
-          jsx('span', { className: 'text-sm font-semibold', children: w.name || `worker ${w.id}` }),
+          jsx('button', {
+            type: 'button', className: 'text-left text-sm font-semibold',
+            'aria-expanded': expanded, onClick: toggle,
+            title: 'Toggle worker detail',
+            children: `${expanded ? '▾' : '▸'} ${w.name || `worker ${w.id}`}`
+          }),
           jsx('span', { className: w.online ? badgeOk : badgeOff, children: w.online ? 'Online' : 'Offline' }),
           jsx(ProblemBadges, { problems: w.problems }),
           w.overloaded && !(w.problems || []).includes('overload')
@@ -163,25 +318,27 @@ function WorkerRow({ worker, controls, onControl, busy }) {
             : null
         ]
       }),
+      detailPanel,
       controls
         ? jsxs('div', {
             className: 'flex gap-2 pt-1',
             children: [
               jsx('button', {
                 type: 'button', className: btnCls, disabled: busy,
-                onClick: () => onControl('miner', w, 'restart'),
+                onClick: () => onControl('miner', farmId, w, 'restart'),
                 children: 'Restart miner'
               }),
               jsx('button', {
                 type: 'button', className: dangerBtnCls, disabled: busy,
                 onClick: () => {
-                  if (window.confirm(`Reboot ${w.name}?`)) onControl('reboot', w)
+                  if (window.confirm(`Reboot ${w.name}?`)) onControl('reboot', farmId, w)
                 },
                 children: 'Reboot…'
               })
             ]
           })
-        : null
+        : null,
+      execConsole
     ]
   })
 }
@@ -189,6 +346,8 @@ function WorkerRow({ worker, controls, onControl, busy }) {
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
+
+function onlineWorkersRef(list) { return (list || []).filter(w => w.online) }
 
 function HivePage() {
   const [tab, setTab] = useState('overview')
@@ -203,34 +362,72 @@ function HivePage() {
   const [settings, setSettings] = useState(null)
   const [tokenInput, setTokenInput] = useState('')
   const [testResult, setTestResult] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [reachable, setReachable] = useState(null)
+  const [workersErrorByFarm, setWorkersErrorByFarm] = useState({})
+  const [search, setSearch] = useState('')
+  const [problemsOnly, setProblemsOnly] = useState(false)
+  const [showToken, setShowToken] = useState(false)
+  const [settingsOrig, setSettingsOrig] = useState(null)
+  const [nowTick, setNowTick] = useState(new Date())
   const timer = useRef(null)
+  const loadReqRef = useRef(0)
+  const msgReqRef = useRef(0)
 
   const load = useCallback(async (fresh) => {
+    const reqId = ++loadReqRef.current
+    const isLatest = () => loadReqRef.current === reqId
     try {
       const st = await rest('/status')
+      if (!isLatest()) return
       setStatus(st)
-      if (!st.configured) return
+      if (!st.configured) {
+        setReachable(false)
+        return
+      }
       const f = await rest(`/farms${fresh ? '?fresh=1' : ''}`)
+      if (!isLatest()) return
       const farmList = f.farms || []
       setFarms(farmList)
       const byFarm = {}
+      const errByFarm = {}
       await Promise.all(
         farmList.map(async farm => {
-          const w = await rest(`/farms/${farm.id}/workers${fresh ? '?fresh=1' : ''}`)
-          byFarm[farm.id] = w.workers || []
+          try {
+            const w = await rest(`/farms/${farm.id}/workers${fresh ? '?fresh=1' : ''}`)
+            if (isLatest()) byFarm[farm.id] = w.workers || []
+          } catch (e) {
+            if (isLatest()) {
+              errByFarm[farm.id] = String((e && e.message) || e)
+              byFarm[farm.id] = []
+            }
+          }
         })
       )
+      if (!isLatest()) return
       setWorkersByFarm(byFarm)
+      setWorkersErrorByFarm(errByFarm)
       setUpdatedAt(new Date())
+      setNowTick(new Date())
+      setReachable(true)
       setError('')
     } catch (e) {
+      if (!isLatest()) return
+      setReachable(false)
       setError(String((e && e.message) || e))
+    } finally {
+      if (isLatest()) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     load(false)
   }, [load])
+
+  useEffect(() => {
+    const iv = setInterval(() => setNowTick(new Date()), 15000)
+    return () => clearInterval(iv)
+  }, [])
 
   useEffect(() => {
     if (timer.current) clearInterval(timer.current)
@@ -245,27 +442,50 @@ function HivePage() {
 
   useEffect(() => {
     if (tab === 'settings' && !settings) {
-      rest('/settings').then(setSettings).catch(() => {})
+      rest('/settings').then(d => { setSettings(d); setSettingsOrig(d) }).catch(() => {})
     }
   }, [tab, settings])
 
   useEffect(() => {
     if (tab === 'messages') {
       const farmId = farmSel || (farms[0] && farms[0].id)
+      setMessages([])
       if (farmId) {
+        const reqId = ++msgReqRef.current
         rest(`/farms/${farmId}/messages`)
-          .then(d => setMessages(d.messages || []))
-          .catch(e => setError(String((e && e.message) || e)))
+          .then(d => { if (msgReqRef.current === reqId) setMessages(d.messages || []) })
+          .catch(e => { if (msgReqRef.current === reqId) setError(String((e && e.message) || e)) })
       }
     }
   }, [tab, farmSel, farms])
 
-  const allWorkers = farms.flatMap(f => (workersByFarm[f.id] || []).map(w => ({ ...w, farmName: f.name })))
+  const allWorkers = farms.flatMap(f => (workersByFarm[f.id] || []).map(w => ({ ...w, farmId: f.id, farmName: f.name })))
+  const filteredWorkers = allWorkers.filter(w => {
+    if (problemsOnly && !(w.problems || []).length) return false
+    if (search.trim() && !(w.name || `worker ${w.id}`).toLowerCase().includes(search.trim().toLowerCase())) return false
+    return true
+  })
+  const fleetHashrates = {}
+  for (const w of onlineWorkersRef(allWorkers)) {
+    for (const h of (w.hashrates || [])) {
+      if (!h || h.hash == null) continue
+      const key = `${h.algo || ''}|${(h.unit || '').toUpperCase()}`
+      if (!fleetHashrates[key]) fleetHashrates[key] = { algo: h.algo, unit: h.unit, hash: 0 }
+      fleetHashrates[key].hash += Number(h.hash) || 0
+    }
+  }
   const onlineWorkers = allWorkers.filter(w => w.online)
   const gpusOnline = onlineWorkers.reduce((n, w) => n + (w.gpus_online || 0), 0)
   const gpusOffline = onlineWorkers.reduce((n, w) => n + (w.gpus_offline || 0), 0)
   const totalPower = onlineWorkers.reduce((n, w) => n + (w.power_draw || 0), 0)
   const problemWorkers = onlineWorkers.filter(w => (w.problems || []).length)
+
+  const settingsDirty = !!(settings && settingsOrig && (
+    tokenInput.trim() ||
+    String(settings.api_base || '') !== String(settingsOrig.api_base || '') ||
+    String(settings.poll_seconds) !== String(settingsOrig.poll_seconds) ||
+    !!settings.allow_control !== !!settingsOrig.allow_control
+  ))
 
   const act = async fn => {
     setBusy(true)
@@ -278,13 +498,20 @@ function HivePage() {
     }
   }
 
-  const onControl = (kind, worker, action) =>
+  const onControl = (kind, farmId, worker, action) =>
     act(async () => {
-      if (kind === 'miner') await post(`/farms/${worker.farm_id}/workers/${worker.id}/miner`, { action })
-      if (kind === 'reboot') await post(`/farms/${worker.farm_id}/workers/${worker.id}/reboot`, {})
+      if (kind === 'miner') await post(`/farms/${farmId}/workers/${worker.id}/miner`, { action })
+      if (kind === 'reboot') await post(`/farms/${farmId}/workers/${worker.id}/reboot`, {})
       host.notify({ kind: 'info', message: `${kind === 'miner' ? `Miner ${action}` : 'Reboot'} sent to ${worker.name}` })
       setTimeout(() => load(true), 3000)
     })
+
+  const goToMessages = (farmId) => {
+    ++msgReqRef.current
+    setMessages([])
+    setFarmSel(farmId)
+    setTab('messages')
+  }
 
   const saveSettings = () =>
     act(async () => {
@@ -296,6 +523,7 @@ function HivePage() {
       if (tokenInput.trim()) body.api_token = tokenInput.trim()
       const saved = await post('/settings', body)
       setSettings(saved)
+      setSettingsOrig(saved)
       setTokenInput('')
       host.notify({ kind: 'info', message: 'Hive OS settings saved' })
       load(true)
@@ -305,7 +533,9 @@ function HivePage() {
     act(async () => {
       const saved = await post('/settings', { api_token: '__clear__' })
       setSettings(saved)
-      setStatus(null)
+      setSettingsOrig(saved)
+      setReachable(false)
+      setStatus(prev => prev ? { ...prev, configured: false } : prev)
       host.notify({ kind: 'info', message: 'Hive OS API token cleared' })
     })
 
@@ -314,8 +544,10 @@ function HivePage() {
       setTestResult('Testing…')
       try {
         const r = await post('/test', {})
+        setReachable(true)
         setTestResult(`Connected — ${r.farms} farm(s) visible`)
       } catch (e) {
+        setReachable(false)
         setTestResult(`Failed: ${String((e && e.message) || e)}`)
       }
     })
@@ -323,17 +555,21 @@ function HivePage() {
   const header = jsxs('div', {
     className: 'flex flex-wrap items-center gap-2',
     children: [
+      jsx('span', {
+        className: `h-2.5 w-2.5 rounded-full ${!status || !status.configured ? 'bg-zinc-500' : reachable === false ? 'bg-red-500' : reachable ? 'bg-emerald-500' : 'bg-zinc-500'}`,
+        title: !status || !status.configured ? 'Not configured' : reachable === false ? 'Connection error' : reachable ? 'Connected' : 'Unknown'
+      }),
       jsx('div', { className: 'mr-2 text-lg font-semibold', children: 'Hive OS' }),
       ['overview', 'workers', 'messages', 'settings'].map(t =>
         jsx('button', {
-          key: t, type: 'button', className: tabCls(tab === t),
+          key: t, type: 'button', role: 'tab', 'aria-selected': tab === t, className: tabCls(tab === t),
           onClick: () => setTab(t),
           children: t[0].toUpperCase() + t.slice(1)
         })
       ),
       jsx('span', { className: 'flex-1' }),
       updatedAt
-        ? jsx('span', { className: 'text-xs opacity-50', children: `Updated ${updatedAt.toLocaleTimeString()}` })
+        ? jsx('span', { className: 'text-xs opacity-50', title: updatedAt.toLocaleString(), children: `Updated ${fmtAgo(updatedAt, nowTick)}` })
         : null,
       jsx('button', {
         type: 'button', className: btnCls, disabled: busy,
@@ -344,7 +580,24 @@ function HivePage() {
   })
 
   let body
-  if (status && !status.configured && tab !== 'settings') {
+  if (loading && !status) {
+    body = jsxs('div', {
+      className: 'flex flex-col gap-3',
+      children: [0, 1, 2, 3].map(i =>
+        jsx('div', {
+          key: i, className: 'animate-pulse rounded-2xl bg-white/[0.04] p-4',
+          children: jsxs('div', {
+            className: 'flex flex-col gap-2',
+            children: [
+              jsx('div', { className: 'h-4 w-1/3 rounded bg-white/[0.08]' }),
+              jsx('div', { className: 'h-3 w-2/3 rounded bg-white/[0.06]' }),
+              jsx('div', { className: 'h-3 w-1/2 rounded bg-white/[0.06]' })
+            ]
+          })
+        })
+      )
+    })
+  } else if (status && !status.configured && tab !== 'settings') {
     body = jsxs('div', {
       className: cardCls,
       children: [
@@ -385,19 +638,34 @@ function HivePage() {
               sub: problemWorkers.length
                 ? problemWorkers.map(w => w.name).join(', ')
                 : 'all clear'
-            })
+            }),
+            ...Object.values(fleetHashrates).map(h =>
+              jsx(StatCard, {
+                key: `${h.algo || ''}-${h.unit || ''}`,
+                label: `Hashrate${h.algo ? ` · ${h.algo}` : ''}`,
+                value: fmtHash(h)
+              })
+            )
           ]
         }),
+        !farms.length && !loading
+          ? jsx('div', { className: cardCls, children: jsx('div', { className: 'text-sm opacity-70', children: 'No farms reported yet. Add a farm in Hive OS, or check your token on the Settings tab.' }) })
+          : null,
         ...farms.map(farm =>
           jsxs('div', {
             key: farm.id, className: 'flex flex-col gap-2',
             children: [
               jsx('div', { className: sectionTitleCls, children: farm.name || `farm ${farm.id}` }),
+              workersErrorByFarm[farm.id]
+                ? jsx('div', { className: 'rounded-xl bg-red-500/10 p-3 text-[13px] text-red-200', children: `Workers failed to load for this farm: ${workersErrorByFarm[farm.id]}` })
+                : !(workersByFarm[farm.id] || []).length
+                  ? jsx('div', { className: 'text-sm opacity-60', children: 'No workers reported for this farm.' })
+                  : null,
               ...((workersByFarm[farm.id] || []).map(w =>
                 jsx(WorkerRow, {
-                  key: w.id, worker: w,
+                  key: w.id, worker: w, farmId: farm.id,
                   controls: !!(status && status.allow_control),
-                  onControl, busy
+                  onControl, onShowMessages: goToMessages, busy
                 })
               ))
             ]
@@ -408,13 +676,37 @@ function HivePage() {
   } else if (tab === 'workers') {
     body = jsxs('div', {
       className: 'flex flex-col gap-3',
-      children: allWorkers.map(w =>
-        jsx(WorkerRow, {
-          key: `${w.farm_id}-${w.id}`, worker: w,
-          controls: !!(status && status.allow_control),
-          onControl, busy
-        })
-      )
+      children: [
+        jsxs('div', {
+          className: 'flex flex-wrap items-center gap-3',
+          children: [
+            jsx('label', { htmlFor: 'hiveos-worker-search', className: 'text-[13px] font-medium', children: 'Search workers' }),
+            jsx('input', {
+              id: 'hiveos-worker-search', className: inputCls + ' max-w-xs', type: 'text', value: search,
+              placeholder: 'Filter by name…', onChange: e => setSearch(e.target.value)
+            }),
+            jsxs('label', {
+              htmlFor: 'hiveos-problems-only', className: 'flex items-center gap-2 text-[13px]',
+              children: [
+                jsx('input', {
+                  id: 'hiveos-problems-only', type: 'checkbox', checked: problemsOnly,
+                  onChange: e => setProblemsOnly(e.target.checked)
+                }),
+                'Problems only'
+              ]
+            })
+          ]
+        }),
+        ...(filteredWorkers.length
+          ? filteredWorkers.map(w =>
+              jsx(WorkerRow, {
+                key: `${w.farmId}-${w.id}`, worker: w, farmId: w.farmId,
+                controls: !!(status && status.allow_control),
+                onControl, onShowMessages: goToMessages, busy
+              })
+            )
+          : [jsx('div', { key: 'none', className: 'text-sm opacity-60', children: allWorkers.length ? 'No workers match this filter.' : 'No workers reported.' })])
+      ]
     })
   } else if (tab === 'messages') {
     body = jsxs('div', {
@@ -426,7 +718,7 @@ function HivePage() {
             jsx('button', {
               key: f.id, type: 'button',
               className: tabCls((farmSel || (farms[0] && farms[0].id)) === f.id),
-              onClick: () => setFarmSel(f.id),
+              onClick: () => { ++msgReqRef.current; setMessages([]); setFarmSel(f.id) },
               children: f.name || `farm ${f.id}`
             })
           )
@@ -465,28 +757,42 @@ function HivePage() {
           className: cardCls + ' max-w-xl',
           children: [
             jsx('div', { className: sectionTitleCls, children: 'Hive OS API access' }),
-            jsx('label', { className: 'text-[13px] font-medium', children: 'API token' }),
-            jsx('input', {
-              className: inputCls, type: 'password', value: tokenInput,
-              placeholder: settings.api_token_set
-                ? `Token set (…${settings.api_token_tail}) — paste a new one to replace`
-                : 'Paste your Hive OS API token',
-              onChange: e => setTokenInput(e.target.value)
+            jsx('label', { htmlFor: 'hiveos-api-token', className: 'text-[13px] font-medium', children: 'API token' }),
+            jsxs('div', {
+              className: 'flex gap-2',
+              children: [
+                jsx('input', {
+                  id: 'hiveos-api-token',
+                  className: inputCls, type: showToken ? 'text' : 'password', value: tokenInput,
+                  placeholder: settings.api_token_set
+                    ? 'Token set — paste a new one to replace'
+                    : 'Paste your Hive OS API token',
+                  onChange: e => setTokenInput(e.target.value)
+                }),
+                jsx('button', {
+                  type: 'button', className: btnCls, onClick: () => setShowToken(v => !v),
+                  children: showToken ? 'Hide' : 'Show'
+                })
+              ]
             }),
-            jsx('label', { className: 'text-[13px] font-medium', children: 'API base URL' }),
+            jsx('label', { htmlFor: 'hiveos-api-base', className: 'text-[13px] font-medium', children: 'API base URL' }),
             jsx('input', {
+              id: 'hiveos-api-base',
               className: inputCls, type: 'text', value: settings.api_base || '',
               onChange: e => setSettings({ ...settings, api_base: e.target.value })
             }),
-            jsx('label', { className: 'text-[13px] font-medium', children: 'Dashboard refresh (seconds)' }),
+            jsx('label', { htmlFor: 'hiveos-poll-seconds', className: 'text-[13px] font-medium', children: 'Dashboard refresh (seconds)' }),
             jsx('input', {
+              id: 'hiveos-poll-seconds',
               className: inputCls, type: 'number', value: settings.poll_seconds,
               onChange: e => setSettings({ ...settings, poll_seconds: e.target.value })
             }),
             jsxs('label', {
+              htmlFor: 'hiveos-allow-control',
               className: 'flex items-center gap-2 text-[13px]',
               children: [
                 jsx('input', {
+                  id: 'hiveos-allow-control',
                   type: 'checkbox', checked: !!settings.allow_control,
                   onChange: e => setSettings({ ...settings, allow_control: e.target.checked })
                 }),
@@ -501,7 +807,7 @@ function HivePage() {
             jsxs('div', {
               className: 'flex flex-wrap gap-2 pt-1',
               children: [
-                jsx('button', { type: 'button', className: primaryBtnCls, disabled: busy, onClick: saveSettings, children: 'Save settings' }),
+                jsx('button', { type: 'button', className: primaryBtnCls, disabled: busy || !settingsDirty, onClick: saveSettings, children: 'Save settings' }),
                 jsx('button', { type: 'button', className: btnCls, disabled: busy, onClick: testConnection, children: 'Test connection' }),
                 settings.api_token_set
                   ? jsx('button', { type: 'button', className: dangerBtnCls, disabled: busy, onClick: clearToken, children: 'Clear token' })
@@ -520,6 +826,7 @@ function HivePage() {
       header,
       error
         ? jsxs('div', {
+            role: 'alert',
             className: 'rounded-xl bg-red-500/10 p-3 text-[13px] text-red-200',
             children: [error]
           })

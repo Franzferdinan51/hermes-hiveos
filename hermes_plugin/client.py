@@ -16,7 +16,7 @@ Settings live in a small JSON file under the Hermes home
     }
 
 The token is never returned to the dashboard frontend; the settings
-route reports only whether one is set (and its last 4 characters).
+route reports only whether one is set.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import json
 import os
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Optional
@@ -40,6 +41,45 @@ _USER_AGENT = (
 
 _lock = threading.Lock()
 _settings_cache: Optional[dict] = None
+_settings_generation = 0
+
+
+def get_settings_generation() -> int:
+    with _lock:
+        return _settings_generation
+
+
+def validate_api_base(value) -> str:
+    """Validate an API base URL so the bearer token can never be sent to
+    an arbitrary host. https only, no credentials/query/fragment, and the
+    host must be api2.hiveos.farm unless HIVEOS_ALLOW_CUSTOM_API_BASE=1."""
+    raw = str(value or DEFAULT_API_BASE).strip()
+    if not raw:
+        raw = DEFAULT_API_BASE
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme != "https":
+        raise ValueError("api_base must use https")
+    if parsed.username or parsed.password:
+        raise ValueError("api_base must not contain credentials")
+    if parsed.query:
+        raise ValueError("api_base must not contain a query string")
+    if parsed.fragment:
+        raise ValueError("api_base must not contain a fragment")
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise ValueError("api_base must contain a host")
+    if host != "api2.hiveos.farm" and os.environ.get("HIVEOS_ALLOW_CUSTOM_API_BASE") != "1":
+        raise ValueError(
+            "api_base host must be api2.hiveos.farm (set "
+            "HIVEOS_ALLOW_CUSTOM_API_BASE=1 only for a trusted custom endpoint)")
+    return raw.rstrip("/")
+
+
+def redact_token(text, token) -> str:
+    text = str(text)
+    if token:
+        text = text.replace(str(token), "[REDACTED]")
+    return text
 
 
 # --------------------------------------------------------------------------
@@ -101,7 +141,7 @@ def load_settings() -> dict:
 def save_settings(values: dict) -> dict:
     """Merge + persist settings. An empty api_token keeps the stored one;
     the literal string "__clear__" removes it."""
-    global _settings_cache
+    global _settings_cache, _settings_generation
     current = load_settings()
     for key in ("api_base", "poll_seconds", "allow_control"):
         if key in values and values[key] is not None:
@@ -112,7 +152,7 @@ def save_settings(values: dict) -> dict:
             current["api_token"] = ""
         elif token.strip():
             current["api_token"] = token.strip()
-    current["api_base"] = str(current.get("api_base") or DEFAULT_API_BASE).rstrip("/")
+    current["api_base"] = validate_api_base(current.get("api_base"))
     try:
         current["poll_seconds"] = max(5, min(600, int(current.get("poll_seconds") or 30)))
     except Exception:
@@ -120,23 +160,37 @@ def save_settings(values: dict) -> dict:
     current["allow_control"] = bool(current.get("allow_control"))
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(current, indent=2))
+    os.chmod(path.parent, 0o700)
+    payload = json.dumps(current, indent=2)
+    # mkstemp creates the temp file 0600 in the same directory; write it,
+    # then atomically replace. Permission failures raise to the caller.
+    import tempfile
+
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".settings.json.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
     try:
-        path.chmod(0o600)
-    except Exception:
-        pass
+        with os.fdopen(fd, "w") as fh:
+            fh.write(payload)
+        os.replace(tmp_path, path)
+        os.chmod(path, 0o600)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     with _lock:
         _settings_cache = dict(current)
+        _settings_generation += 1
     return current
 
 
 def public_settings(settings: Optional[dict] = None) -> dict:
-    """Settings as the frontend may see them: token masked to set + tail."""
+    """Settings as the frontend may see them: token masked to set only."""
     s = settings or load_settings()
     token = str(s.get("api_token") or "")
     return {
         "api_token_set": bool(token),
-        "api_token_tail": token[-4:] if len(token) >= 4 else "",
         "api_base": s.get("api_base") or DEFAULT_API_BASE,
         "poll_seconds": s.get("poll_seconds", 30),
         "allow_control": bool(s.get("allow_control")),
@@ -164,7 +218,10 @@ class HiveClient:
                 "no Hive OS API token configured — add one on the Hive OS "
                 "page's Settings tab (Hive OS account settings > "
                 "Authentication tokens) or set HIVEOS_API_TOKEN")
-        base = str(self.settings.get("api_base") or DEFAULT_API_BASE).rstrip("/")
+        try:
+            base = validate_api_base(self.settings.get("api_base"))
+        except ValueError as exc:
+            raise HiveError(redact_token(str(exc), token)) from None
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(
             base + path,
@@ -194,9 +251,11 @@ class HiveClient:
                 raise HiveError(
                     "Hive OS API returned a Cloudflare 403 — usually "
                     "transient; try again in a moment")
-            raise HiveError(f"Hive OS API error: HTTP {exc.code} {detail}".strip())
+            raise HiveError(redact_token(
+                f"Hive OS API error: HTTP {exc.code}", token))
         except urllib.error.URLError as exc:
-            raise HiveError(f"could not reach the Hive OS API: {exc.reason}")
+            raise HiveError(redact_token(
+                f"could not reach the Hive OS API: {exc.reason}", token))
         try:
             return json.loads(raw)
         except Exception:
@@ -266,7 +325,25 @@ def shape_worker(worker: dict) -> dict:
                 "hash": entry.get("hash"),
                 "unit": entry.get("unit") or entry.get("hash_unit"),
             })
+    gpu_rows = []
+    raw_gpus = worker.get("gpus")
+    if not isinstance(raw_gpus, list) or not any(isinstance(g, dict) for g in raw_gpus):
+        alt = worker.get("gpu_info")
+        if isinstance(alt, list) and any(isinstance(g, dict) for g in alt):
+            raw_gpus = alt
+    if isinstance(raw_gpus, list):
+        for g in raw_gpus:
+            if not isinstance(g, dict):
+                continue
+            gpu_rows.append({
+                "name": g.get("name"),
+                "model": g.get("model") or g.get("name"),
+                "temp": g.get("temp", g.get("temperature")),
+                "fan": g.get("fan", g.get("fan_speed")),
+                "power": g.get("power", g.get("power_draw")),
+            })
     return {
+        "gpus": gpu_rows,
         "id": worker.get("id"),
         "farm_id": worker.get("farm_id"),
         "name": worker.get("name"),
