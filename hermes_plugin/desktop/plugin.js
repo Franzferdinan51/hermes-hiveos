@@ -17,9 +17,11 @@
  * Only @hermes/plugin-sdk and react imports resolve.
  */
 
-import { cn, host, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import { host, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
+
+const cn = (...parts) => parts.filter(Boolean).join(' ')
 
 const ID = 'hermes-hiveos'
 let CTX = null

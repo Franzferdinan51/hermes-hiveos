@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-13
+
+- Fix: the desktop plugin never appeared in the app. plugin.js imported
+  `cn` from @hermes/plugin-sdk, which does not export it — the ESM link
+  failed and the loader skipped the module silently. `cn` is now a local
+  helper. (Import only names the SDK actually exports.)
+
 ## 0.2.0
 
 - Security: `api_base` validated (https, no credentials/query/fragment,
