@@ -1,0 +1,89 @@
+"""Tool schemas for the hermes-hiveos Hermes plugin — what the model sees.
+
+Names are hiveos_-prefixed to avoid collisions with other plugins.
+Read tools are always available; the control tools (exec, miner,
+reboot) additionally require the plugin's allow_control setting.
+"""
+
+
+def _schema(name, description, properties, required=()):
+    return {
+        "name": name,
+        "description": description,
+        "parameters": {
+            "type": "object",
+            "properties": properties,
+            "required": list(required),
+        },
+    }
+
+
+_INT = {"type": "integer"}
+_STR = {"type": "string"}
+
+STATUS = _schema(
+    "hiveos_status",
+    "Check the Hive OS plugin: whether an API token is configured, the "
+    "API base in use, and whether control actions are enabled. Use this "
+    "first when anything Hive-related fails.",
+    {})
+
+FARMS = _schema(
+    "hiveos_farms",
+    "List the user's Hive OS farms (id, name, worker count).",
+    {})
+
+WORKERS = _schema(
+    "hiveos_workers",
+    "List the workers of one Hive OS farm with live status: online, "
+    "GPUs online/offline, power draw, hashrates, and Hive's own problem "
+    "flags (e.g. overload, missed_unit, no_hashrate, overheated).",
+    {"farm_id": _INT},
+    required=("farm_id",))
+
+WORKER = _schema(
+    "hiveos_worker",
+    "Full detail for one Hive OS worker: GPUs, miner stats, overclock, "
+    "network, and recent messages.",
+    {"farm_id": _INT, "worker_id": _INT},
+    required=("farm_id", "worker_id"))
+
+FARM_STATS = _schema(
+    "hiveos_farm_stats",
+    "Aggregate stats for one Hive OS farm.",
+    {"farm_id": _INT},
+    required=("farm_id",))
+
+MESSAGES = _schema(
+    "hiveos_messages",
+    "Recent worker messages for a farm, with payloads — this is where "
+    "command results (including exec output) are reported.",
+    {"farm_id": _INT},
+    required=("farm_id",))
+
+EXEC = _schema(
+    "hiveos_exec",
+    "Run a shell command on an ONLINE Hive OS worker and return the "
+    "queued command id; the result lands in the farm's worker messages "
+    "(see hiveos_messages). CONTROL ACTION: requires the plugin's "
+    "allow_control setting and should only be used when the user "
+    "explicitly asks for something on that rig.",
+    {"farm_id": _INT, "worker_id": _INT, "cmd": _STR},
+    required=("farm_id", "worker_id", "cmd"))
+
+MINER = _schema(
+    "hiveos_miner",
+    "Start, stop or restart the miner on a Hive OS worker. CONTROL "
+    "ACTION: requires allow_control and the user's explicit direction.",
+    {"farm_id": _INT, "worker_id": _INT,
+     "action": {"type": "string", "enum": ["start", "stop", "restart"]}},
+    required=("farm_id", "worker_id", "action"))
+
+REBOOT = _schema(
+    "hiveos_reboot",
+    "Reboot a Hive OS worker. CONTROL ACTION: requires allow_control "
+    "and the user's explicit direction.",
+    {"farm_id": _INT, "worker_id": _INT},
+    required=("farm_id", "worker_id"))
+
+ALL = [STATUS, FARMS, WORKERS, WORKER, FARM_STATS, MESSAGES, EXEC, MINER, REBOOT]

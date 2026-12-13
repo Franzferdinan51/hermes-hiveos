@@ -1,0 +1,107 @@
+"""Tool handlers for the hermes-hiveos Hermes plugin.
+
+Every handler is a thin wrapper over client.HiveClient and returns a
+string (JSON for structured results). Handlers never raise into the
+agent loop: errors come back as ``error: ...`` text the model can
+relay to the user.
+"""
+
+from __future__ import annotations
+
+import json
+
+from . import client as _client_mod
+
+
+def _run(fn) -> str:
+    try:
+        result = fn(_client_mod.HiveClient())
+        return json.dumps(result, indent=2, default=str)
+    except Exception as exc:  # noqa: BLE001 - surface as tool text
+        return f"error: {exc}"
+
+
+def _data(payload):
+    if isinstance(payload, dict) and "data" in payload:
+        return payload["data"]
+    return payload
+
+
+def status(args) -> str:
+    try:
+        s = _client_mod.public_settings()
+        return json.dumps({
+            "api_token_configured": s["api_token_set"],
+            "api_base": s["api_base"],
+            "poll_seconds": s["poll_seconds"],
+            "control_actions_enabled": s["allow_control"],
+        }, indent=2)
+    except Exception as exc:  # noqa: BLE001
+        return f"error: {exc}"
+
+
+def farms(args) -> str:
+    def go(c):
+        data = _data(c.farms())
+        if isinstance(data, list):
+            return [_client_mod.shape_farm(f) for f in data if isinstance(f, dict)]
+        return data
+    return _run(go)
+
+
+def workers(args) -> str:
+    farm_id = args.get("farm_id")
+
+    def go(c):
+        data = _data(c.workers(farm_id))
+        if isinstance(data, list):
+            return [_client_mod.shape_worker(w) for w in data if isinstance(w, dict)]
+        return data
+    return _run(go)
+
+
+def worker(args) -> str:
+    return _run(lambda c: _data(c.worker(args.get("farm_id"), args.get("worker_id"))))
+
+
+def farm_stats(args) -> str:
+    return _run(lambda c: _data(c.farm_stats(args.get("farm_id"))))
+
+
+def messages(args) -> str:
+    def go(c):
+        data = _data(c.messages(args.get("farm_id")))
+        if isinstance(data, list):
+            keep = ("id", "worker_id", "worker_name", "type", "time", "title",
+                    "payload", "command", "cmd_id")
+            return [{k: m.get(k) for k in keep if k in m}
+                    for m in data if isinstance(m, dict)][:50]
+        return data
+    return _run(go)
+
+
+def exec_cmd(args) -> str:
+    return _run(lambda c: c.exec(args.get("farm_id"), args.get("worker_id"),
+                                 str(args.get("cmd") or "")))
+
+
+def miner(args) -> str:
+    return _run(lambda c: c.miner(args.get("farm_id"), args.get("worker_id"),
+                                  str(args.get("action") or "")))
+
+
+def reboot(args) -> str:
+    return _run(lambda c: c.reboot(args.get("farm_id"), args.get("worker_id")))
+
+
+HANDLERS = {
+    "hiveos_status": status,
+    "hiveos_farms": farms,
+    "hiveos_workers": workers,
+    "hiveos_worker": worker,
+    "hiveos_farm_stats": farm_stats,
+    "hiveos_messages": messages,
+    "hiveos_exec": exec_cmd,
+    "hiveos_miner": miner,
+    "hiveos_reboot": reboot,
+}

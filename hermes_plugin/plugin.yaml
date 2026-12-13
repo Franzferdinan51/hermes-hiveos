@@ -1,0 +1,44 @@
+name: hermes-hiveos
+version: 0.1.0
+description: "Hive OS fleet management for Hermes: a sidebar dashboard (farms, workers, hashrates, power, Hive problem flags like overload / missed_unit / no_hashrate), agent tools for status and gated control (exec, miner start/stop/restart, reboot), and a settings page for your own Hive OS API token. Bring your own token — the plugin ships with no accounts, no fleet data and no defaults beyond the public API URL."
+author: Franzferdinan51
+license: MIT
+homepage: https://github.com/Franzferdinan51/hermes-hiveos
+kind: standalone
+manifest_version: 2
+api_version: 1
+requires_hermes: ">=0.21.5"
+tags: [mining, hiveos, monitoring, dashboard, gpu]
+provides_tools:
+  - hiveos_status
+  - hiveos_farms
+  - hiveos_workers
+  - hiveos_worker
+  - hiveos_farm_stats
+  - hiveos_messages
+  - hiveos_exec
+  - hiveos_miner
+  - hiveos_reboot
+provides_hooks: []
+requires_env: []
+config_schema:
+  api_token:
+    type: str
+    default: ""
+    label: "Hive OS API token"
+    description: "Personal API token from your Hive OS account settings (Authentication tokens). Stored in the plugin's settings file with 0600 permissions; the dashboard only ever shows whether one is set. You can also set it on the Hive OS page's Settings tab, or via the HIVEOS_API_TOKEN environment variable."
+  api_base:
+    type: str
+    default: "https://api2.hiveos.farm/api/v2"
+    label: "Hive OS API base URL"
+    description: "API v2 base URL. Leave at the default unless Hive moves the API."
+  poll_seconds:
+    type: str
+    default: "30"
+    label: "Dashboard refresh interval (seconds)"
+    description: "How often the dashboard re-reads farm and worker stats."
+  allow_control:
+    type: bool
+    default: false
+    label: "Allow control actions"
+    description: "Off by default. When on, the agent tools and dashboard may run shell commands on rigs, start/stop/restart miners, and reboot workers. Leave off for read-only monitoring."
