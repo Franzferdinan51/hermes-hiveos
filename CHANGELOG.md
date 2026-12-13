@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5 — 2026-12-13
+
+- UX: "Quick commands" — one-tap preset buttons on every worker's exec
+  console (GPU status, Miner log, Miner stats, Temperatures, Disk
+  space, Memory, Uptime & load, Top processes, Recent system errors),
+  so common rig checks no longer need shell knowledge. The command
+  each button runs is its tooltip; output lands in Messages as usual.
+  The free-text field stays, labelled as the advanced option.
+
+
 ## 0.2.4 — 2026-12-13
 
 - UX: friendlier error messages (401/403/404, missing token, network

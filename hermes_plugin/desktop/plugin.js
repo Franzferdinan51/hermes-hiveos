@@ -141,6 +141,21 @@ function gpuField(g, keys) {
   return null
 }
 
+// One-tap commands for the worker exec console: plain-English labels so
+// nobody has to know shell. Output lands in the farm's Messages, like a
+// typed command. The command itself is the button tooltip.
+const PRESET_COMMANDS = [
+  { label: 'GPU status', cmd: 'nvidia-smi' },
+  { label: 'Miner log', cmd: 'miner log | tail -60' },
+  { label: 'Miner stats', cmd: 'miner stat' },
+  { label: 'Temperatures', cmd: 'sensors' },
+  { label: 'Disk space', cmd: 'df -h' },
+  { label: 'Memory', cmd: 'free -h' },
+  { label: 'Uptime & load', cmd: 'uptime' },
+  { label: 'Top processes', cmd: 'ps aux --sort=-%cpu | head -12' },
+  { label: 'Recent system errors', cmd: 'dmesg | tail -50' }
+]
+
 function detailGpuRows(detail, worker) {
   const src = (detail && (detail.gpus || detail.gpu_info)) || (worker && worker.gpus) || []
   if (!Array.isArray(src)) return []
@@ -266,6 +281,19 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
     }
   }
 
+  const runPreset = async (preset) => {
+    setExecBusy(true)
+    setExecMsg('')
+    try {
+      await post(`/farms/${farmId}/workers/${w.id}/exec`, { cmd: preset.cmd })
+      setExecMsg(`Command sent (${preset.label}). Output lands in Messages for this farm.`)
+    } catch (e) {
+      setExecMsg(`Failed: ${friendlyError(e)}`)
+    } finally {
+      setExecBusy(false)
+    }
+  }
+
   const gpuRows = detailGpuRows(detail, w)
   const factSource = detail || w
   const facts = ['miner', 'miner_version', 'version', 'os', 'kernel', 'image_version', 'agent_version']
@@ -321,12 +349,21 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
     ? jsxs('div', {
         className: 'flex flex-col gap-1.5 pt-1',
         children: [
+          jsx('div', { className: sectionTitleCls, children: 'Quick commands' }),
+          jsxs('div', {
+            className: 'flex flex-wrap gap-1.5',
+            children: PRESET_COMMANDS.map(pc => jsx('button', {
+              key: pc.cmd, type: 'button', className: btnCls,
+              disabled: execBusy || busy, title: pc.cmd,
+              onClick: () => runPreset(pc), children: pc.label
+            }))
+          }),
           jsxs('div', {
             className: 'flex gap-2',
             children: [
               jsx('input', {
                 className: inputCls, type: 'text', value: cmd,
-                placeholder: 'Shell command…', 'aria-label': `Exec command for ${w.name || w.id}`,
+                placeholder: 'Custom shell command (advanced)…', 'aria-label': `Exec command for ${w.name || w.id}`,
                 onChange: e => setCmd(e.target.value)
               }),
               jsx('button', {
