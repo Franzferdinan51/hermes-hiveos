@@ -31,11 +31,7 @@ function rest(path, opts) {
 }
 
 function post(path, body) {
-  return rest(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {})
-  })
+  return rest(path, { method: 'POST', body })
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.3 — 2026-12-13
+
+- Fix: saving settings (and every other POST) failed with a 422 from
+  the plugin API. post() JSON.stringify'd the body before handing it
+  to ctx.rest, which serializes the body itself — the API received a
+  JSON string instead of an object. post() now passes the object
+  through, matching the host contract.
+
 ## 0.2.2 — 2026-12-13
 
 - Fix: every desktop-page API call 404'd. plugin.js prefixed its paths
