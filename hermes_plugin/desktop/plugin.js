@@ -27,7 +27,7 @@ const ID = 'hermes-hiveos'
 let CTX = null
 
 function rest(path, opts) {
-  return CTX.rest(`/api/plugins/hermes-hiveos${path}`, opts)
+  return CTX.rest(path, opts)
 }
 
 function post(path, body) {

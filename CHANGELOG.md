@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 — 2026-12-13
+
+- Fix: every desktop-page API call 404'd. plugin.js prefixed its paths
+  with /api/plugins/hermes-hiveos before handing them to ctx.rest, but
+  ctx.rest already prefixes the plugin's own mount — the requests went
+  to a doubled path. Paths are now passed through unchanged, matching
+  how the host's ctx.rest is meant to be called.
+
 ## 0.2.1 — 2026-12-13
 
 - Fix: the desktop plugin never appeared in the app. plugin.js imported
