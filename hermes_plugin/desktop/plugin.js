@@ -863,6 +863,9 @@ function HivePage() {
                         children: m.type || 'info'
                       }),
                       jsx('span', { className: 'text-[13px] font-medium', children: m.title || '' }),
+                      ((m.worker && m.worker.name) || m.worker_name)
+                        ? jsx('span', { className: 'text-xs opacity-50', children: (m.worker && m.worker.name) || m.worker_name })
+                        : null,
                       jsx('span', { className: 'text-xs opacity-50', title: fmtTime(m.time), children: m.time ? fmtAgo(new Date(m.time * 1000), nowTick) : '' })
                     ]
                   }),

@@ -177,8 +177,19 @@ def messages(farm_id: int, fresh: int = 0) -> dict:
         if isinstance(data, list):
             keep = ("id", "worker_id", "worker_name", "type", "time", "title",
                     "payload", "command", "cmd_id")
-            return {"messages": [{k: m.get(k) for k in keep if k in m}
-                                 for m in data if isinstance(m, dict)][:50]}
+            rows = []
+            for m in data:
+                if not isinstance(m, dict):
+                    continue
+                row = {k: m.get(k) for k in keep if k in m}
+                wobj = m.get("worker")
+                if isinstance(wobj, dict):
+                    # The API nests the worker as an object; keep only
+                    # id/name so the page can attribute the message.
+                    row["worker"] = {"id": wobj.get("id"),
+                                     "name": wobj.get("name")}
+                rows.append(row)
+            return {"messages": rows[:50]}
         raise HTTPException(status_code=502, detail="unexpected API response shape: expected a list of messages")
     return _cached(f"messages:{farm_id}", fresh, go)
 

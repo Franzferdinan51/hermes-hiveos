@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.6 — 2026-12-13
+
+- Fix: Messages now show which worker each message came from. The API
+  nests the worker as an object ({id, name}); the backend passed only
+  flat worker_id/worker_name fields (never present), so attribution
+  was silently dropped.
+
+
 ## 0.2.5 — 2026-12-13
 
 - UX: "Quick commands" — one-tap preset buttons on every worker's exec
