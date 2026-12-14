@@ -607,7 +607,85 @@ function SrbVersionEditor({ sheet, item, controls, onChanged }) {
   })
 }
 
-function FlightSheetCard({ sheet, controls, onChanged }) {
+
+function ApplySheetToWorker({ sheet, workers, onApplied }) {
+  const [sel, setSel] = useState('')
+  const [armed, setArmed] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [busyLocal, setBusyLocal] = useState(false)
+  const timer = useRef(null)
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current)
+  }, [])
+
+  const onClick = async () => {
+    if (!sel) return
+    if (!armed) {
+      setArmed(true)
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(() => setArmed(false), 4000)
+      return
+    }
+    if (timer.current) clearTimeout(timer.current)
+    setArmed(false)
+    const parts = sel.split(':')
+    const farmId = Number(parts[0])
+    const workerId = Number(parts[1])
+    const target = (workers || []).find(w => w.farmId === farmId && w.id === workerId)
+    setBusyLocal(true)
+    setMsg('')
+    try {
+      await post(`/workers/${farmId}/${workerId}/flight-sheet`, { fs_id: Number(sheet.id) })
+      setMsg(`Applied to ${target ? (target.name || `worker ${workerId}`) : `worker ${workerId}`}. Its miner restarts on the new sheet.`)
+      if (onApplied) onApplied()
+    } catch (e) {
+      setMsg(`Failed: ${friendlyError(e)}`)
+    } finally {
+      setBusyLocal(false)
+    }
+  }
+
+  return jsxs('div', {
+    className: 'flex flex-col gap-1.5 border-t border-white/10 pt-2',
+    children: [
+      jsx('div', { className: sectionTitleCls, children: 'Apply to worker' }),
+      jsxs('div', {
+        className: 'flex flex-wrap gap-2',
+        children: [
+          jsx('select', {
+            className: inputCls + ' max-w-xs', value: sel,
+            'aria-label': `Worker for sheet ${sheet.id}`,
+            onChange: e => { setSel(e.target.value); setArmed(false) },
+            children: [
+              jsx('option', { value: '', children: 'Choose a worker\u2026' }),
+              ...(workers || []).map(w =>
+                jsx('option', {
+                  key: `${w.farmId}:${w.id}`, value: `${w.farmId}:${w.id}`,
+                  children: `${w.name || `worker ${w.id}`}${w.farmName ? ` \u00b7 ${w.farmName}` : ''}${w.online ? '' : ' (offline)'}${w.flight_sheet_id != null ? ` \u00b7 now #${w.flight_sheet_id}` : ''}`
+                })
+              )
+            ]
+          }),
+          jsx('button', {
+            type: 'button', className: armed ? dangerBtnCls : btnCls,
+            disabled: busyLocal || !sel,
+            onClick: onClick,
+            children: armed ? 'Confirm apply?' : 'Apply'
+          })
+        ]
+      }),
+      msg
+        ? jsx('div', {
+            className: cn('text-xs opacity-80', msg.startsWith('Failed') && 'text-red-300'),
+            children: msg
+          })
+        : null
+    ]
+  })
+}
+
+function FlightSheetCard({ sheet, controls, onChanged, workers, onApplied }) {
   const wc = sheet.workers_count || 0
   return jsxs('div', {
     className: cardCls,
@@ -636,7 +714,10 @@ function FlightSheetCard({ sheet, controls, onChanged }) {
               ]
             })
           )
-        : [jsx('div', { key: 'none', className: 'text-[13px] opacity-60', children: 'No items reported.' })])
+        : [jsx('div', { key: 'none', className: 'text-[13px] opacity-60', children: 'No items reported.' })]),
+      controls && workers && workers.length
+        ? jsx(ApplySheetToWorker, { sheet, workers, onApplied })
+        : null
     ]
   })
 }
@@ -1105,7 +1186,9 @@ function HivePage() {
             jsx(FlightSheetCard, {
               key: s.id, sheet: s,
               controls: !!(status && status.allow_control),
-              onChanged: () => loadFlightSheets(true)
+              onChanged: () => loadFlightSheets(true),
+              workers: allWorkers,
+              onApplied: () => load(true)
             })
           )
         : [jsx('div', {
