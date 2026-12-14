@@ -17,19 +17,30 @@ shows comes from the Hive OS API at runtime, using the token you provide.
     counts, power draw, hashrates and GPU models.
   - *Messages* — recent worker messages per farm, including command
     results with payloads.
+  - *Flight Sheets* — one card per sheet (coin, miner, version, pool,
+    workers using it), with an inline SRBMiner version editor for
+    custom SRBMiner items. Worker cards also show their current flight
+    sheet and, with control actions on, a flight-sheet picker with a
+    two-step Apply button.
   - *Settings* — API token (masked, never displayed back), API base URL,
     dashboard refresh interval, the control-actions switch, and a
     connection test.
 - **Agent tools**: `hiveos_status`, `hiveos_farms`, `hiveos_workers`,
   `hiveos_worker`, `hiveos_farm_stats`, `hiveos_messages`,
   `hiveos_summary` (one-call fleet summary with hashrates and totals),
-  plus the control tools `hiveos_exec`, `hiveos_miner`, `hiveos_reboot`.
-- **`/hiveos` slash command** — `status` / `farms` at a glance.
+  plus the control tools `hiveos_exec`, `hiveos_miner`, `hiveos_reboot`,
+  `hiveos_apply_flight_sheet` (apply a sheet to a worker and verify),
+  and `hiveos_set_srb_version` (set the SRBMiner version on a sheet and
+  verify by reading it back). Read-only: `hiveos_flight_sheets` lists
+  every flight sheet with resolved miner versions.
+- **`/hiveos` slash command** — `status` / `farms` / `fs` at a glance
+  (`fs` lists flight sheets compactly).
 
 ## Safety model
 
 - **Read-only by default.** Control actions (shell exec on rigs, miner
-  start/stop/restart, reboots) are refused until you enable *Allow
+  start/stop/restart, reboots, applying flight sheets, setting SRBMiner
+  versions) are refused until you enable *Allow
   control actions* in Settings. Even then, the tools are meant to be
   used at your explicit direction — a well-behaved agent asks first.
 - **Your token stays yours.** It is stored in

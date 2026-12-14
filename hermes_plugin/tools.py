@@ -122,6 +122,76 @@ def messages(args) -> str:
     return _run(go)
 
 
+def _resolve_worker_id(c, farm_id, worker):
+    """Worker argument is a name or an id (int or numeric string)."""
+    if worker is None or (isinstance(worker, str) and not worker.strip()):
+        raise _client_mod.HiveError("worker is required (name or id)")
+    if isinstance(worker, bool):
+        raise _client_mod.HiveError("worker is required (name or id)")
+    if isinstance(worker, int):
+        return worker
+    text = str(worker).strip()
+    if text.isdigit():
+        return int(text)
+    data = _data(c.workers(farm_id))
+    _expect_list(data, "workers")
+    for w in data:
+        if isinstance(w, dict) and w.get("name") == text:
+            return w.get("id")
+    for w in data:
+        if isinstance(w, dict) and str(w.get("name") or "").lower() == text.lower():
+            return w.get("id")
+    raise _client_mod.HiveError(f"worker not found on farm {farm_id}: {text}")
+
+
+def flight_sheets(args) -> str:
+    return _run(lambda c: c.list_flight_sheets())
+
+
+def apply_flight_sheet(args) -> str:
+    def go(c):
+        worker_id = _resolve_worker_id(
+            c, args.get("farm_id"),
+            args.get("worker", args.get("worker_id")))
+        return c.apply_flight_sheet(args.get("farm_id"), worker_id,
+                                     args.get("fs_id"))
+    return _run(go)
+
+
+def flight_sheets_text(args=None) -> str:
+    """Compact one-line-per-sheet view for the /hiveos fs subcommand."""
+    def go(c):
+        sheets = c.list_flight_sheets()
+        if not isinstance(sheets, list) or not sheets:
+            return "no flight sheets"
+        lines = []
+        for s in sheets:
+            if not isinstance(s, dict):
+                continue
+            name = s.get("name") or f"Sheet {s.get('id')}"
+            parts = []
+            for item in s.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                parts.append(" · ".join(str(x) for x in (
+                    item.get("coin"), item.get("miner"), item.get("version") or "—")
+                    if x is not None))
+            wc = s.get("workers_count")
+            lines.append(
+                f"{name} (#{s.get('id')}) — {', '.join(parts) if parts else '—'}"
+                f" — used by {wc if wc is not None else 0} worker(s)")
+        return "\n".join(lines) or "no flight sheets"
+    try:
+        return _redact(go(_client_mod.HiveClient()))
+    except Exception as exc:  # noqa: BLE001 - surface as tool text
+        return f"error: {_redact(exc)}"
+
+
+def set_srb_version(args) -> str:
+    return _run(lambda c: c.set_srb_version(args.get("fs_id"),
+                                             str(args.get("version") or "")))
+
+
 def exec_cmd(args) -> str:
     return _run(lambda c: c.exec(args.get("farm_id"), args.get("worker_id"),
                                  str(args.get("cmd") or "")))
@@ -144,6 +214,9 @@ HANDLERS = {
     "hiveos_farm_stats": farm_stats,
     "hiveos_summary": summary,
     "hiveos_messages": messages,
+    "hiveos_flight_sheets": flight_sheets,
+    "hiveos_apply_flight_sheet": apply_flight_sheet,
+    "hiveos_set_srb_version": set_srb_version,
     "hiveos_exec": exec_cmd,
     "hiveos_miner": miner,
     "hiveos_reboot": reboot,

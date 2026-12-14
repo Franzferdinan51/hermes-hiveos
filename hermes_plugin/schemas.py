@@ -90,6 +90,32 @@ REBOOT = _schema(
     {"farm_id": _INT, "worker_id": _INT},
     required=("farm_id", "worker_id"))
 
+FLIGHT_SHEETS = _schema(
+    "hiveos_flight_sheets",
+    "List the account's Hive OS flight sheets: id, name, workers_count, "
+    "and per item the coin, miner, miner_alt, resolved miner version, "
+    "and pool. Read-only.",
+    {})
+
+APPLY_FLIGHT_SHEET = _schema(
+    "hiveos_apply_flight_sheet",
+    "Apply a flight sheet to one Hive OS worker, then verify the worker "
+    "reports that sheet. CONTROL ACTION: requires allow_control and the "
+    "user's explicit direction. 'worker' may be a worker id or its name.",
+    {"farm_id": _INT,
+     "worker": {"type": ["integer", "string"]},
+     "fs_id": _INT},
+    required=("farm_id", "worker", "fs_id"))
+
+SET_SRB_VERSION = _schema(
+    "hiveos_set_srb_version",
+    "Set the SRBMiner version on a flight sheet and verify by reading "
+    "the sheet back: custom SRBMiner items get their install_url "
+    "rewritten, built-in miners get a ver pin. CONTROL ACTION: requires "
+    "allow_control and the user's explicit direction.",
+    {"fs_id": _INT, "version": _STR},
+    required=("fs_id", "version"))
+
 SUMMARY = _schema(
     "hiveos_summary",
     "One-call fleet summary across ALL farms: each worker's online "
@@ -101,4 +127,5 @@ SUMMARY = _schema(
     "calling hiveos_farms and hiveos_workers repeatedly.",
     {})
 
-ALL = [STATUS, FARMS, WORKERS, WORKER, FARM_STATS, MESSAGES, SUMMARY, EXEC, MINER, REBOOT]
+ALL = [STATUS, FARMS, WORKERS, WORKER, FARM_STATS, MESSAGES, SUMMARY,
+       FLIGHT_SHEETS, APPLY_FLIGHT_SHEET, SET_SRB_VERSION, EXEC, MINER, REBOOT]

@@ -119,6 +119,7 @@ function friendlyError(e) {
     detail.startsWith('Hive OS') ||
     detail.startsWith('could not reach the Hive OS API') ||
     detail.startsWith('control actions are disabled') ||
+    detail.startsWith('no SRBMiner item on this flight sheet') ||
     detail.startsWith('unexpected API response shape')
   )) {
     return detail
@@ -244,7 +245,18 @@ function StatCard({ label, value, sub, onClick }) {
   return jsxs('div', { className: statCardCls, children })
 }
 
-function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }) {
+function sheetOptionLabel(s) {
+  const first = (s.items || []).find(i => i && (i.coin || i.miner)) || {}
+  const parts = [s.name || `Sheet ${s.id}`, first.coin, first.miner].filter(Boolean)
+  return parts.join(' · ')
+}
+
+function sheetItemLine(item) {
+  const minerPart = [item.miner, item.miner_alt].filter(Boolean).join(' ')
+  return [item.coin, minerPart, item.version || '—', item.pool].filter(Boolean).join(' · ')
+}
+
+function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy, flightSheets, onRefreshWorkers }) {
   const w = worker
   const [expanded, setExpanded] = useState(false)
   const [detail, setDetail] = useState(null)
@@ -253,6 +265,11 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
   const [cmd, setCmd] = useState('')
   const [execMsg, setExecMsg] = useState('')
   const [execBusy, setExecBusy] = useState(false)
+  const [fsSel, setFsSel] = useState('')
+  const [fsArmed, setFsArmed] = useState(false)
+  const [fsMsg, setFsMsg] = useState('')
+  const [fsBusy, setFsBusy] = useState(false)
+  const fsArmTimer = useRef(null)
 
   const toggle = () => {
     const next = !expanded
@@ -291,6 +308,33 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
       setExecMsg(`Failed: ${friendlyError(e)}`)
     } finally {
       setExecBusy(false)
+    }
+  }
+
+  useEffect(() => () => {
+    if (fsArmTimer.current) clearTimeout(fsArmTimer.current)
+  }, [])
+
+  const applyFlightSheetClick = async () => {
+    if (!fsSel) return
+    if (!fsArmed) {
+      setFsArmed(true)
+      if (fsArmTimer.current) clearTimeout(fsArmTimer.current)
+      fsArmTimer.current = setTimeout(() => setFsArmed(false), 4000)
+      return
+    }
+    if (fsArmTimer.current) clearTimeout(fsArmTimer.current)
+    setFsArmed(false)
+    setFsBusy(true)
+    setFsMsg('')
+    try {
+      await post(`/workers/${farmId}/${w.id}/flight-sheet`, { fs_id: Number(fsSel) })
+      setFsMsg('Flight sheet applied.')
+      if (onRefreshWorkers) onRefreshWorkers()
+    } catch (e) {
+      setFsMsg(`Failed: ${friendlyError(e)}`)
+    } finally {
+      setFsBusy(false)
     }
   }
 
@@ -391,6 +435,43 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
       })
     : null
 
+  const fsControls = controls && flightSheets && flightSheets.length
+    ? jsxs('div', {
+        className: 'flex flex-col gap-1.5 pt-1',
+        children: [
+          jsx('div', { className: sectionTitleCls, children: 'Flight sheet' }),
+          jsxs('div', {
+            className: 'flex flex-wrap gap-2',
+            children: [
+              jsx('select', {
+                className: inputCls + ' max-w-xs', value: fsSel,
+                'aria-label': `Flight sheet for ${w.name || w.id}`,
+                onChange: e => { setFsSel(e.target.value); setFsArmed(false) },
+                children: [
+                  jsx('option', { value: '', children: 'Choose a flight sheet…' }),
+                  ...flightSheets.map(s =>
+                    jsx('option', { key: s.id, value: String(s.id), children: sheetOptionLabel(s) })
+                  )
+                ]
+              }),
+              jsx('button', {
+                type: 'button', className: fsArmed ? dangerBtnCls : btnCls,
+                disabled: fsBusy || busy || !fsSel,
+                onClick: applyFlightSheetClick,
+                children: fsArmed ? 'Confirm apply?' : 'Apply'
+              })
+            ]
+          }),
+          fsMsg
+            ? jsx('div', {
+                className: cn('text-xs opacity-80', fsMsg.startsWith('Failed') && 'text-red-300'),
+                children: fsMsg
+              })
+            : null
+        ]
+      })
+    : null
+
   return jsxs('div', {
     className: cardCls,
     children: [
@@ -420,6 +501,12 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
           ...(w.hashrates || []).map((h, i) => jsx('span', { key: i, children: fmtHash(h) })),
           w.gpu_models && w.gpu_models.length
             ? jsx('span', { className: 'opacity-70', children: w.gpu_models.filter(Boolean).join(', ') })
+            : null,
+          (w.flight_sheet_label || w.flight_sheet_id != null)
+            ? jsx('span', {
+                className: 'opacity-80',
+                children: `Flight sheet: ${w.flight_sheet_label || `Sheet ${w.flight_sheet_id}`}${w.flight_sheet_id != null ? ` (#${w.flight_sheet_id})` : ''}`
+              })
             : null
         ]
       }),
@@ -443,7 +530,113 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy }
             ]
           })
         : null,
+      fsControls,
       execConsole
+    ]
+  })
+}
+
+function SrbVersionEditor({ sheet, item, controls, onChanged }) {
+  const [version, setVersion] = useState(item.version || '')
+  const [armed, setArmed] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [busyLocal, setBusyLocal] = useState(false)
+  const timer = useRef(null)
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current)
+  }, [])
+
+  useEffect(() => { setVersion(item.version || '') }, [item.version])
+
+  if (!(item.miner === 'custom')) return null
+
+  const onClick = async () => {
+    const v = version.trim()
+    if (!v) return
+    if (!armed) {
+      setArmed(true)
+      if (timer.current) clearTimeout(timer.current)
+      timer.current = setTimeout(() => setArmed(false), 4000)
+      return
+    }
+    if (timer.current) clearTimeout(timer.current)
+    setArmed(false)
+    setBusyLocal(true)
+    setMsg('')
+    try {
+      await post(`/flight-sheets/${sheet.id}/srb-version`, { version: v })
+      setMsg('SRBMiner version updated.')
+      if (onChanged) onChanged()
+    } catch (e) {
+      setMsg(`Failed: ${friendlyError(e)}`)
+    } finally {
+      setBusyLocal(false)
+    }
+  }
+
+  return jsxs('div', {
+    className: 'flex flex-col gap-1 pt-1',
+    children: [
+      jsxs('div', {
+        className: 'flex flex-wrap gap-2',
+        children: [
+          jsx('input', {
+            className: inputCls + ' max-w-[180px]', type: 'text', value: version,
+            'aria-label': `SRBMiner version for sheet ${sheet.id}`,
+            placeholder: 'SRBMiner version…',
+            onChange: e => { setVersion(e.target.value); setArmed(false) }
+          }),
+          controls
+            ? jsx('button', {
+                type: 'button', className: armed ? dangerBtnCls : btnCls,
+                disabled: busyLocal || !version.trim(),
+                onClick: onClick,
+                children: armed ? 'Confirm set?' : 'Set'
+              })
+            : null
+        ]
+      }),
+      msg
+        ? jsx('div', {
+            className: cn('text-xs opacity-80', msg.startsWith('Failed') && 'text-red-300'),
+            children: msg
+          })
+        : null
+    ]
+  })
+}
+
+function FlightSheetCard({ sheet, controls, onChanged }) {
+  const wc = sheet.workers_count || 0
+  return jsxs('div', {
+    className: cardCls,
+    children: [
+      jsxs('div', {
+        className: 'flex flex-wrap items-baseline gap-2',
+        children: [
+          jsx('span', {
+            className: 'text-sm font-semibold',
+            children: sheet.name || 'Unnamed sheet'
+          }),
+          jsx('span', { className: 'text-xs opacity-50', children: `#${sheet.id}` }),
+          jsx('span', {
+            className: 'text-xs opacity-60',
+            children: `used by ${wc} worker${wc === 1 ? '' : 's'}`
+          })
+        ]
+      }),
+      ...((sheet.items || []).length
+        ? sheet.items.map((item, i) =>
+            jsxs('div', {
+              key: i, className: 'flex flex-col gap-1 text-[13px] opacity-90',
+              children: [
+                jsx('div', { children: sheetItemLine(item) }),
+                jsx(SrbVersionEditor, { sheet, item, controls, onChanged })
+              ]
+            })
+          )
+        : [jsx('div', { key: 'none', className: 'text-[13px] opacity-60', children: 'No items reported.' })])
     ]
   })
 }
@@ -461,6 +654,8 @@ function HivePage() {
   const [workersByFarm, setWorkersByFarm] = useState({})
   const [farmSel, setFarmSel] = useState(null)
   const [messages, setMessages] = useState([])
+  const [flightSheets, setFlightSheets] = useState([])
+  const [flightSheetsLoading, setFlightSheetsLoading] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [updatedAt, setUpdatedAt] = useState(null)
@@ -496,6 +691,13 @@ function HivePage() {
       if (!isLatest()) return
       const farmList = f.farms || []
       setFarms(farmList)
+      try {
+        const fsData = await rest(`/flight-sheets${fresh ? '?fresh=1' : ''}`)
+        if (isLatest()) setFlightSheets(fsData.flight_sheets || [])
+      } catch (_) {
+        // Flight sheets are supplementary; the fleet view still loads.
+      }
+      if (!isLatest()) return
       const byFarm = {}
       const errByFarm = {}
       await Promise.all(
@@ -573,6 +775,18 @@ function HivePage() {
       loadMessages(farmSel || (farms[0] && farms[0].id))
     }
   }, [tab, farmSel, farms, loadMessages])
+
+  const loadFlightSheets = useCallback((fresh) => {
+    setFlightSheetsLoading(true)
+    rest(`/flight-sheets${fresh ? '?fresh=1' : ''}`)
+      .then(d => setFlightSheets(d.flight_sheets || []))
+      .catch(e => setError(friendlyError(e)))
+      .finally(() => setFlightSheetsLoading(false))
+  }, [])
+
+  useEffect(() => {
+    if (tab === 'flight-sheets') loadFlightSheets(false)
+  }, [tab, loadFlightSheets])
 
   const allWorkers = farms.flatMap(f => (workersByFarm[f.id] || []).map(w => ({ ...w, farmId: f.id, farmName: f.name })))
   const filteredWorkers = allWorkers.filter(w => {
@@ -675,11 +889,11 @@ function HivePage() {
         title: !status || !status.configured ? 'Not configured' : reachable === false ? 'Connection error' : reachable ? 'Connected' : 'Unknown'
       }),
       jsx('div', { className: 'mr-2 text-lg font-semibold', children: 'Hive OS' }),
-      ['overview', 'workers', 'messages', 'settings'].map(t =>
+      ['overview', 'workers', 'messages', 'flight-sheets', 'settings'].map(t =>
         jsx('button', {
           key: t, type: 'button', role: 'tab', 'aria-selected': tab === t, className: tabCls(tab === t),
           onClick: () => setTab(t),
-          children: t[0].toUpperCase() + t.slice(1)
+          children: t === 'flight-sheets' ? 'Flight Sheets' : t[0].toUpperCase() + t.slice(1)
         })
       ),
       jsx('span', { className: 'flex-1' }),
@@ -788,7 +1002,8 @@ function HivePage() {
                 jsx(WorkerRow, {
                   key: w.id, worker: w, farmId: farm.id,
                   controls: !!(status && status.allow_control),
-                  onControl, onShowMessages: goToMessages, busy
+                  onControl, onShowMessages: goToMessages, busy,
+                  flightSheets, onRefreshWorkers: () => load(true)
                 })
               ))
             ]
@@ -825,7 +1040,8 @@ function HivePage() {
               jsx(WorkerRow, {
                 key: `${w.farmId}-${w.id}`, worker: w, farmId: w.farmId,
                 controls: !!(status && status.allow_control),
-                onControl, onShowMessages: goToMessages, busy
+                onControl, onShowMessages: goToMessages, busy,
+                flightSheets, onRefreshWorkers: () => load(true)
               })
             )
           : [jsx('div', { key: 'none', className: 'text-sm opacity-60', children: allWorkers.length ? 'No workers match this filter.' : 'No workers reported.' })])
@@ -880,6 +1096,22 @@ function HivePage() {
             )
           : [jsx('div', { key: 'none', className: 'text-sm opacity-60', children: messagesLoading ? 'Loading messages…' : 'No messages.' })])
       ]
+    })
+  } else if (tab === 'flight-sheets') {
+    body = jsxs('div', {
+      className: 'flex flex-col gap-3',
+      children: flightSheets.length
+        ? flightSheets.map(s =>
+            jsx(FlightSheetCard, {
+              key: s.id, sheet: s,
+              controls: !!(status && status.allow_control),
+              onChanged: () => loadFlightSheets(true)
+            })
+          )
+        : [jsx('div', {
+            key: 'none', className: 'text-sm opacity-60',
+            children: flightSheetsLoading ? 'Loading flight sheets…' : 'No flight sheets reported.'
+          })]
     })
   } else if (tab === 'settings') {
     body = settings

@@ -164,6 +164,16 @@ def worker(farm_id: int, worker_id: int) -> dict:
     raise HTTPException(status_code=502, detail="unexpected API response shape: expected a worker object")
 
 
+@router.get("/flight-sheets")
+def flight_sheets(fresh: int = 0) -> dict:
+    def go(c):
+        data = c.list_flight_sheets()
+        if isinstance(data, list):
+            return {"flight_sheets": data}
+        raise HTTPException(status_code=502, detail="unexpected API response shape: expected a list of flight sheets")
+    return _cached("flight-sheets", fresh, go)
+
+
 @router.get("/farms/{farm_id}/stats")
 def farm_stats(farm_id: int, fresh: int = 0) -> dict:
     return _cached(f"stats:{farm_id}", fresh,
@@ -222,6 +232,38 @@ class ExecBody(BaseModel):
 
 class MinerBody(BaseModel):
     action: str
+
+
+def _require_control_route() -> None:
+    if not _client_mod.load_settings().get("allow_control"):
+        raise HTTPException(
+            status_code=403,
+            detail="control actions are disabled — enable 'Allow control "
+                   "actions' on the Hive OS page's Settings tab first")
+
+
+class FlightSheetBody(BaseModel):
+    fs_id: int
+
+
+class SrbVersionBody(BaseModel):
+    version: str
+
+
+@router.post("/workers/{farm_id}/{worker_id}/flight-sheet")
+def apply_flight_sheet(farm_id: int, worker_id: int, body: FlightSheetBody) -> dict:
+    _require_control_route()
+    result = _call(lambda c: c.apply_flight_sheet(farm_id, worker_id, body.fs_id))
+    _cache_clear()
+    return {"result": result}
+
+
+@router.post("/flight-sheets/{fs_id}/srb-version")
+def set_srb_version(fs_id: int, body: SrbVersionBody) -> dict:
+    _require_control_route()
+    result = _call(lambda c: c.set_srb_version(fs_id, body.version))
+    _cache_clear()
+    return {"result": result}
 
 
 @router.post("/farms/{farm_id}/workers/{worker_id}/exec")

@@ -21,8 +21,10 @@ route reports only whether one is set.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import re
 import threading
 import urllib.error
 import urllib.parse
@@ -251,6 +253,19 @@ class HiveClient:
                 raise HiveError(
                     "Hive OS API returned a Cloudflare 403 — usually "
                     "transient; try again in a moment")
+            if exc.code == 422:
+                # A version pin Hive does not package is rejected as
+                # {"errors": {"ver": ["The selected ver is invalid."]}}.
+                # Detect that shape only; the raw body is never surfaced.
+                try:
+                    parsed = json.loads(detail)
+                except Exception:
+                    parsed = None
+                errors = parsed.get("errors") if isinstance(parsed, dict) else None
+                if isinstance(errors, dict) and errors.get("ver"):
+                    raise HiveError(
+                        "Hive OS rejected the miner version (422): Hive "
+                        "does not offer that build for the built-in miner")
             raise HiveError(redact_token(
                 f"Hive OS API error: HTTP {exc.code}", token))
         except urllib.error.URLError as exc:
@@ -277,6 +292,31 @@ class HiveClient:
     def messages(self, farm_id) -> Any:
         return self._call("GET", f"/farms/{farm_id}/workers/messages?with_payload=1")
 
+    def patch(self, path: str, body: Optional[dict] = None) -> Any:
+        return self._call("PATCH", path, body)
+
+    def flight_sheets(self, farm_id) -> Any:
+        return self._call("GET", f"/farms/{farm_id}/fs")
+
+    def flight_sheet(self, fs_id) -> Any:
+        return self._call("GET", f"/fs/{fs_id}")
+
+    def list_flight_sheets(self) -> list:
+        farms_data = _unwrap(self.farms())
+        if not isinstance(farms_data, list) or not farms_data:
+            return []
+        first = farms_data[0]
+        farm_id = first.get("id") if isinstance(first, dict) else None
+        if farm_id is None:
+            return []
+        data = _unwrap(self.flight_sheets(farm_id))
+        if not isinstance(data, list):
+            raise HiveError("unexpected API response shape: expected a list of flight sheets")
+        shaped = [shape_flight_sheet(s) for s in data if isinstance(s, dict)]
+        shaped.sort(key=lambda s: (-(s.get("workers_count") or 0),
+                                   s.get("id") if s.get("id") is not None else 0))
+        return shaped
+
     # -- control (gated by the allow_control setting) --------------------
     def _require_control(self) -> None:
         if not self.settings.get("allow_control"):
@@ -302,6 +342,107 @@ class HiveClient:
     def reboot(self, farm_id, worker_id) -> Any:
         return self.command(farm_id, worker_id, "reboot")
 
+    def apply_flight_sheet(self, farm_id, worker_id, fs_id) -> dict:
+        self._require_control()
+        fs_id_int = int(fs_id)
+        self.patch(f"/farms/{farm_id}/workers/{worker_id}",
+                   {"fs_id": fs_id_int})
+        raw = _unwrap(self.worker(farm_id, worker_id))
+        verified = False
+        if isinstance(raw, dict):
+            current = _worker_flight_sheet_id(raw)
+            try:
+                verified = current is not None and int(current) == fs_id_int
+            except (TypeError, ValueError):
+                verified = False
+        return {"ok": True, "farm_id": farm_id, "worker_id": worker_id,
+                "fs_id": fs_id_int, "verified": bool(verified)}
+
+    def _get_flight_sheet_raw(self, fs_id):
+        """Read one sheet: account-level GET, falling back to the verified
+        farm-scoped read path when the account-level one 404s."""
+        try:
+            return _unwrap(self.flight_sheet(fs_id))
+        except HiveError as exc:
+            if "404" not in str(exc):
+                raise
+        farms_data = _unwrap(self.farms())
+        if isinstance(farms_data, list):
+            for f in farms_data:
+                if isinstance(f, dict) and f.get("id") is not None:
+                    return _unwrap(self._call(
+                        "GET", f"/farms/{f.get('id')}/fs/{fs_id}"))
+        raise HiveError(f"flight sheet not found: {fs_id}")
+
+    def set_srb_version(self, fs_id, version) -> dict:
+        self._require_control()
+        version = str(version or "").strip()
+        if not version:
+            raise HiveError("version is required")
+        if not re.fullmatch(r"[0-9][0-9A-Za-z.\-]*", version):
+            raise HiveError("version must look like a version number, e.g. 3.9.6")
+        sheet = self._get_flight_sheet_raw(fs_id)
+        if not isinstance(sheet, dict):
+            raise HiveError("unexpected API response shape: expected a flight sheet object")
+        items = copy.deepcopy(sheet.get("items") or [])
+        targeted = []  # (index, kind) kind is "custom" or "builtin"
+        skipped = 0
+        before_versions = []
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                skipped += 1
+                continue
+            mc = item.get("miner_config")
+            if not isinstance(mc, dict):
+                mc = {}
+            install_url = mc.get("install_url")
+            if install_url and "srbminer_custom-" in str(install_url):
+                before_versions.append(_item_version(item))
+                old = _custom_version_from_url(str(install_url))
+                if old:
+                    mc["install_url"] = str(install_url).replace(old, version)
+                else:
+                    mc["install_url"] = re.sub(
+                        r"srbminer_custom-[^/]+",
+                        f"srbminer_custom-{version}", str(install_url))
+                item["miner_config"] = mc
+                targeted.append((idx, "custom"))
+            elif not install_url and "srbminer" in str(item.get("miner") or ""):
+                before_versions.append(_item_version(item))
+                mc["ver"] = version
+                item["miner_config"] = mc
+                item["miner_alt"] = "ver. " + version
+                targeted.append((idx, "builtin"))
+            else:
+                skipped += 1
+        if not targeted:
+            raise HiveError("no SRBMiner item on this flight sheet")
+        self.patch(f"/fs/{fs_id}", {"items": items})
+        after = self._get_flight_sheet_raw(fs_id)
+        after_items = after.get("items") or [] if isinstance(after, dict) else []
+        after_versions = []
+        verified = True
+        for idx, kind in targeted:
+            item = after_items[idx] if idx < len(after_items) else {}
+            if not isinstance(item, dict):
+                item = {}
+            after_versions.append(_item_version(item))
+            if kind == "custom":
+                mc = item.get("miner_config") or {}
+                url = str(mc.get("install_url") or "") if isinstance(mc, dict) else ""
+                if url.count(version) < 2:
+                    verified = False
+            else:
+                mc = item.get("miner_config") or {}
+                ver = mc.get("ver") if isinstance(mc, dict) else None
+                if ver != version:
+                    verified = False
+        return {"fs_id": fs_id, "version": version,
+                "items_changed": len(targeted), "skipped": skipped,
+                "verified": bool(verified),
+                "before_versions": before_versions,
+                "after_versions": after_versions}
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -312,6 +453,94 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 # Shaping helpers — one place that knows the payload layout, used by the
 # tools and the dashboard API so both show the same picture.
 # --------------------------------------------------------------------------
+
+def _unwrap(payload):
+    if isinstance(payload, dict) and "data" in payload:
+        return payload["data"]
+    return payload
+
+
+def _custom_version_from_url(url):
+    if not url:
+        return None
+    m = re.search(r"/download/([^/]+)/", str(url))
+    return m.group(1) if m else None
+
+
+def _item_version(item: dict):
+    mc = item.get("miner_config")
+    if not isinstance(mc, dict):
+        mc = {}
+    if item.get("miner") == "custom":
+        return _custom_version_from_url(mc.get("install_url"))
+    return mc.get("ver")
+
+
+def _item_pool(item: dict):
+    mc = item.get("miner_config")
+    if not isinstance(mc, dict):
+        mc = {}
+    url = mc.get("url")
+    if url and url != "%URL%":
+        return url
+    if item.get("pool"):
+        return item.get("pool")
+    urls = item.get("pool_urls")
+    if isinstance(urls, list) and urls:
+        first = urls[0]
+        if isinstance(first, dict):
+            return first.get("url") or first.get("str") or first
+        return first
+    return None
+
+
+def shape_flight_sheet(sheet: dict) -> dict:
+    """Compact view of one flight sheet for tools and the dashboard."""
+    if not isinstance(sheet, dict):
+        sheet = {}
+    items = []
+    for item in sheet.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        items.append({
+            "coin": item.get("coin"),
+            "miner": item.get("miner"),
+            "miner_alt": item.get("miner_alt"),
+            "version": _item_version(item),
+            "pool": _item_pool(item),
+        })
+    return {
+        "id": sheet.get("id"),
+        "name": sheet.get("name"),
+        "workers_count": sheet.get("workers_count"),
+        "items": items,
+    }
+
+
+def _worker_flight_sheet_id(worker: dict):
+    fs = worker.get("flight_sheet")
+    if isinstance(fs, dict) and fs.get("id") is not None:
+        return fs.get("id")
+    if worker.get("fs_id") is not None:
+        return worker.get("fs_id")
+    return worker.get("flight_sheet_id")
+
+
+def _worker_flight_sheet_label(worker: dict):
+    fs = worker.get("flight_sheet")
+    if not isinstance(fs, dict):
+        return None
+    parts = []
+    for item in fs.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        coin, miner = item.get("coin"), item.get("miner")
+        if coin and miner:
+            parts.append(f"{coin} · {miner}")
+        elif coin or miner:
+            parts.append(str(coin or miner))
+    return ", ".join(parts) if parts else None
+
 
 def shape_worker(worker: dict) -> dict:
     """Compact, stable view of one worker for tools and the dashboard."""
@@ -437,6 +666,8 @@ def shape_worker(worker: dict) -> dict:
         "stats_time": stats.get("stats_time"),
         "miner": summary0.get("miner"),
         "miner_version": summary0.get("ver"),
+        "flight_sheet_id": _worker_flight_sheet_id(worker),
+        "flight_sheet_label": _worker_flight_sheet_label(worker),
         "version": versions.get("hive"),
         "kernel": versions.get("kernel"),
         "hashrates": hashrates,
