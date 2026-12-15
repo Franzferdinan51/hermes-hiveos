@@ -44,7 +44,17 @@ _USER_AGENT = (
 _lock = threading.Lock()
 _settings_cache: Optional[dict] = None
 _settings_cache_path: Optional[Path] = None
+_settings_cache_sig: Optional[tuple] = None
 _settings_generation = 0
+
+
+def _settings_sig(path: Path, env_token: str) -> tuple:
+    try:
+        st = path.stat()
+        mtime, size = st.st_mtime_ns, st.st_size
+    except OSError:
+        mtime, size = None, None
+    return (str(path), mtime, size, env_token)
 
 
 def get_settings_generation() -> int:
@@ -120,10 +130,13 @@ def default_settings() -> dict:
 
 
 def load_settings() -> dict:
-    global _settings_cache, _settings_cache_path
+    global _settings_cache, _settings_cache_path, _settings_cache_sig
     path = settings_path()
+    env_token = os.environ.get("HIVEOS_API_TOKEN", "").strip()
+    sig = _settings_sig(path, env_token)
     with _lock:
-        if _settings_cache is not None and _settings_cache_path == path:
+        if (_settings_cache is not None and _settings_cache_path == path
+                and _settings_cache_sig == sig):
             return dict(_settings_cache)
         data = default_settings()
         try:
@@ -134,18 +147,18 @@ def load_settings() -> dict:
                         data[key] = raw[key]
         except Exception:
             pass
-        env_token = os.environ.get("HIVEOS_API_TOKEN", "").strip()
         if env_token:
             data["api_token"] = env_token
         _settings_cache = dict(data)
         _settings_cache_path = path
+        _settings_cache_sig = sig
         return dict(data)
 
 
 def save_settings(values: dict) -> dict:
     """Merge + persist settings. An empty api_token keeps the stored one;
     the literal string "__clear__" removes it."""
-    global _settings_cache, _settings_cache_path, _settings_generation
+    global _settings_cache, _settings_cache_path, _settings_cache_sig, _settings_generation
     current = load_settings()
     for key in ("api_base", "poll_seconds", "allow_control"):
         if key in values and values[key] is not None:
@@ -186,6 +199,8 @@ def save_settings(values: dict) -> dict:
     with _lock:
         _settings_cache = dict(current)
         _settings_cache_path = path
+        env_token = os.environ.get("HIVEOS_API_TOKEN", "").strip()
+        _settings_cache_sig = _settings_sig(path, env_token)
         _settings_generation += 1
     return current
 

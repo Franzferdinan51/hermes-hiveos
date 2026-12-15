@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4 — 2026-12-14
+
+- Settings cache now validates the settings file's mtime/size and the
+  `HIVEOS_API_TOKEN` env value, so editing the file (or changing the env
+  token) at runtime is picked up instead of serving stale settings.
+
 ## 0.3.3 — 2026-12-14
 
 - Settings cache is keyed by settings path, so changing
