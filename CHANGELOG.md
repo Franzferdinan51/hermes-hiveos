@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 — 2026-12-14
+
+- Redesigned the Hive OS sidebar/desktop page: gradient hero header with
+  live connection pill, tab counts and last-updated age; KPI cards with
+  accent icons and a fleet-health bar; worker cards with status accent
+  borders and stat chips; loading skeletons and empty states.
+- New Workers tab controls: farm filter, sorting (status/name/power/
+  hashrate), problems-only toggle and clear-filters.
+- New Messages filter tabs (All/Errors/Warnings/Info) with counts and
+  reload; new Flight Sheets search and item chips.
+- Settings split into two cards (API access; refresh & control) with
+  clearer controls.
+- Fixed fleet hashrate cards dropping the coin label (the aggregator
+  never stored `coin`, though the label read it).
+- Sidebar nav icon changed to `flame`.
+
 ## 0.3.4 — 2026-12-14
 
 - Settings cache now validates the settings file's mtime/size and the

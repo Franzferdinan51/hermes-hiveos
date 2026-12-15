@@ -9,22 +9,27 @@ shows comes from the Hive OS API at runtime, using the token you provide.
 
 ## What you get
 
-- **Sidebar page** (Hive OS) in the Hermes desktop app:
-  - *Overview* — fleet summary (farms, workers online, GPUs online/offline,
-    total power draw, rigs with problems) and a card per worker.
+- **Redesigned sidebar page** (Hive OS, flame icon) in the Hermes
+  desktop app:
+  - *Header* — gradient hero with live connection pill, tab counts and a
+    refresh button with last-updated age.
+  - *Overview* — KPI cards (farms, workers online, GPUs, power draw,
+    problem rigs, fleet hashrate per coin/algo) plus a fleet-health bar
+    and per-farm worker cards with status-coloured accents and stat
+    chips (GPUs, power, hashrate, flight sheet).
   - *Workers* — every worker with Hive's own problem flags as badges
-    (`overload`, `missed_unit`, `no_hashrate`, `overheated`, …), GPU
-    counts, power draw, hashrates and GPU models.
-  - *Messages* — recent worker messages per farm, including command
-    results with payloads.
-  - *Flight Sheets* — one card per sheet (coin, miner, version, pool,
-    workers using it), with an inline SRBMiner version editor for
-    custom SRBMiner items. Worker cards also show their current flight
-    sheet and, with control actions on, a flight-sheet picker with a
-    two-step Apply button.
-  - *Settings* — API token (masked, never displayed back), API base URL,
-    dashboard refresh interval, the control-actions switch, and a
-    connection test.
+    (`overload`, `missed_unit`, `no_hashrate`, `overheated`, …), search,
+    farm filter, problems-only toggle and sorting by status/name/power/
+    hashrate; expandable detail with GPU rows, facts, quick shell
+    commands and two-step flight-sheet apply.
+  - *Messages* — recent worker messages per farm, with farm tabs,
+    All/Errors/Warnings/Info filters, reload and rendered payloads.
+  - *Flight Sheets* — searchable cards with item chips (coin, miner,
+    version, pool, wallet), inline SRBMiner version editor for custom
+    SRBMiner items, and an apply-to-worker picker with a two-step button.
+  - *Settings* — two cards: API token (masked, never displayed back) and
+    API base URL; refresh interval and the control-actions switch, with
+    a connection test.
 - **Agent tools**: `hiveos_status`, `hiveos_farms`, `hiveos_workers`,
   `hiveos_worker`, `hiveos_farm_stats`, `hiveos_messages`,
   `hiveos_summary` (one-call fleet summary with hashrates and totals),
@@ -60,12 +65,10 @@ shows comes from the Hive OS API at runtime, using the token you provide.
 1. Copy the plugin into your Hermes home:
 
    ```sh
-   cp -R hermes_plugin ~/.hermes/plugins/hermes-hiveos
+   mkdir -p ~/.hermes/plugins/hermes-hiveos ~/.hermes/desktop-plugins/hermes-hiveos
+   cp -R hermes_plugin/. ~/.hermes/plugins/hermes-hiveos/
    cp hermes_plugin/desktop/plugin.js ~/.hermes/desktop-plugins/hermes-hiveos/plugin.js
    ```
-
-   (The desktop folder must be created first:
-   `mkdir -p ~/.hermes/desktop-plugins/hermes-hiveos`.)
 
 2. Restart Hermes (or reload plugins), then run **Reload desktop
    plugins** from ⌘K in the desktop app. The **Hive OS** entry appears
