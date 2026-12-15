@@ -14,14 +14,20 @@
  * itself never reaches this page.
  *
  * Plain ESM, loaded uncompiled — UI is jsx() calls, not JSX syntax.
- * Only @hermes/plugin-sdk and react imports resolve.
+ * Only @hermes/plugin-sdk and react imports resolve. The UI uses the
+ * native Hermes component kit and theme variables so it matches
+ * first-party desktop views.
  */
 
-import { host, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import {
+  host, ROUTES_AREA, SIDEBAR_NAV_AREA, cn,
+  Badge, Button, Checkbox, Codicon, ConfirmDialog, EmptyState, Input,
+  ListRow, SearchField, SegmentedControl, Select, SelectContent,
+  SelectItem, SelectTrigger, SelectValue, Separator, Skeleton,
+  StatusDot, Switch, Tabs, TabsList, TabsTrigger, ToggleRow
+} from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
-
-const cn = (...parts) => parts.filter(Boolean).join(' ')
 
 const ID = 'hermes-hiveos'
 let CTX = null
@@ -103,7 +109,7 @@ function friendlyError(e) {
   } catch (_) {}
   const hay = detail || text
   if (hay.includes('no Hive OS API token configured')) {
-    return 'No API token saved yet \u2014 add one on the Settings tab.'
+    return 'No API token saved yet — add one on the Settings tab.'
   }
   if (hay.includes('Failed to fetch') || hay.includes('NetworkError') || hay.includes('ECONNREFUSED')) {
     return 'Cannot reach the plugin backend. Is the Hermes gateway running?'
@@ -124,7 +130,7 @@ function friendlyError(e) {
   )) {
     return detail
   }
-  return 'Something went wrong talking to Hive OS. Try Refresh \u2014 if it keeps happening, check the Settings tab.'
+  return 'Something went wrong talking to Hive OS. Try Refresh — if it keeps happening, check the Settings tab.'
 }
 
 const FACT_LABELS = {
@@ -184,115 +190,85 @@ function problemSeverity(p) {
 }
 
 // ---------------------------------------------------------------------------
-// Styles (same visual family as the other Hermes desktop plugins)
+// Native theme classes
 // ---------------------------------------------------------------------------
 
-const pageCls = 'flex h-full flex-col gap-5 overflow-y-auto p-5'
-const cardCls = 'flex flex-col gap-2.5 rounded-2xl border border-white/[0.06] bg-white/[0.03] p-4 shadow-sm transition'
-const statCardCls = 'group flex flex-col gap-1.5 rounded-2xl border border-white/[0.06] bg-gradient-to-br from-white/[0.06] to-white/[0.02] p-4 shadow-sm transition'
-const sectionTitleCls = 'text-[11px] font-semibold uppercase tracking-[0.14em] opacity-55'
-const btnCls =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.05] px-3 py-1.5 text-[13px] font-medium transition hover:border-white/[0.12] hover:bg-white/[0.09] disabled:opacity-50'
-const primaryBtnCls =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-500 px-3.5 py-1.5 text-[13px] font-medium text-white shadow-sm shadow-indigo-500/20 transition hover:bg-indigo-400 disabled:opacity-50'
-const dangerBtnCls =
-  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-[13px] font-medium text-red-300 transition hover:bg-red-500/20 disabled:opacity-50'
-const inputCls =
-  'w-full rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-[13px] outline-none transition placeholder:opacity-40 focus:border-indigo-400/60 focus:bg-white/[0.06]'
-const tabCls = active =>
-  cn(
-    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition',
-    active ? 'bg-white/[0.12] text-white shadow-sm' : 'opacity-60 hover:bg-white/[0.05] hover:opacity-100'
-  )
-const badgeBase = 'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium'
-const badgeOk = cn(badgeBase, 'bg-emerald-500/15 text-emerald-300')
-const badgeOff = cn(badgeBase, 'bg-white/[0.07] opacity-70')
-const badgeWarn = cn(badgeBase, 'bg-amber-500/15 text-amber-300')
-const badgeBad = cn(badgeBase, 'bg-red-500/15 text-red-300')
-const chipCls = 'inline-flex items-center gap-1.5 rounded-lg bg-white/[0.04] px-2 py-1 text-xs'
-
-const ICON_PATHS = {
-  dashboard: ['M4 4h7v7H4z', 'M13 4h7v4h-7z', 'M13 10h7v10h-7z', 'M4 13h7v7H4z'],
-  server: ['M4 5h16v6H4z', 'M4 13h16v6H4z', 'M7 8h.01', 'M7 16h.01'],
-  message: ['M4 5h16v11H9l-5 4z', 'M8 9h8', 'M8 12h5'],
-  layers: ['M12 3l9 5-9 5-9-5z', 'M3 13l9 5 9-5', 'M3 17l9 5 9-5'],
-  settings: ['M12 8a4 4 0 100 8 4 4 0 000-8z', 'M19 12a7 7 0 00-.1-1.2l2-1.5-2-3.4-2.4 1a7 7 0 00-2-.9L14 2h-4l-.5 2.6a7 7 0 00-2 .9L5.1 4.5l-2 3.4 2 1.5A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.4-1a7 7 0 002 .9L10 22h4l.5-2.6a7 7 0 002-.9l2.4 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z'],
-  refresh: ['M20 11a8 8 0 10-2.3 6.3', 'M20 4v7h-7'],
-  cpu: ['M9 9h6v6H9z', 'M9 3v3', 'M15 3v3', 'M9 18v3', 'M15 18v3', 'M3 9h3', 'M3 15h3', 'M18 9h3', 'M18 15h3'],
-  zap: ['M13 2L4 14h7l-1 8 9-12h-7l1-8z'],
-  alert: ['M12 3l9 16H3z', 'M12 9v5', 'M12 17h.01'],
-  flame: ['M12 3c2 4 5 5 5 9a5 5 0 11-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 0-5 1-8z'],
-  chevron: ['M9 6l6 6-6 6'],
-  search: ['M11 4a7 7 0 100 14 7 7 0 000-14z', 'M20 20l-4-4'],
-  clock: ['M12 6v6l4 2', 'M12 3a9 9 0 100 18 9 9 0 000-18z'],
-  terminal: ['M5 7l3 3-3 3', 'M11 14h6', 'M4 4h16v16H4z'],
-  play: ['M7 5l11 7-11 7z'],
-  power: ['M12 3v8', 'M7 6a8 8 0 1010 0'],
-  check: ['M5 12l5 5L20 7'],
-  coins: ['M4 7h16v10H4z', 'M4 7a2 2 0 012-2h12a2 2 0 012 2', 'M8 12h.01', 'M12 12h4'],
-  x: ['M6 6l12 12', 'M18 6L6 18']
+const pageCls = 'flex h-full min-h-0 flex-col gap-3 p-5 text-(--ui-text-primary)'
+const panelCls = 'flex flex-col gap-3 rounded-xl border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-4'
+const panelTightCls = 'flex flex-col gap-3 rounded-xl border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-3'
+const toolbarRowCls = 'flex flex-wrap items-center gap-2 rounded-xl border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-3'
+const subPanelCls = 'flex flex-col gap-1.5 rounded-lg border border-(--ui-stroke-tertiary) bg-(--ui-bg-secondary) p-3'
+const gpuCardCls = 'flex flex-col gap-1 rounded-lg border border-(--ui-stroke-tertiary) bg-(--ui-bg-secondary) p-2.5'
+const msgPanelCls = 'flex flex-col gap-2 rounded-xl border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-4 border-l-2'
+const workerPanelCls = 'flex flex-col gap-3 rounded-xl border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-4 border-l-2'
+const sectionTitleCls = 'flex items-center gap-1.5 text-xs font-medium text-(--ui-text-secondary)'
+const chipCls = 'inline-flex max-w-full items-center gap-1.5 truncate rounded-md bg-(--ui-bg-tertiary) px-2 py-1 text-xs text-(--ui-text-secondary)'
+const fieldLabelCls = 'text-xs font-medium text-(--ui-text-primary)'
+const mutedCls = 'text-xs text-(--ui-text-tertiary)'
+const accentIcon = {
+  indigo: 'text-(--ui-accent)',
+  emerald: 'text-(--ui-success)',
+  sky: 'text-(--ui-blue)',
+  amber: 'text-(--ui-warning)',
+  red: 'text-(--ui-danger)',
+  violet: 'text-(--ui-purple)'
 }
 
-function Icon({ name, className }) {
-  const paths = ICON_PATHS[name] || ICON_PATHS.dashboard
-  return jsx('svg', {
-    viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
-    'aria-hidden': true,
-    className: cn('h-4 w-4 shrink-0', className),
-    children: paths.map((d, i) => jsx('path', { key: i, d }))
+function Glyph({ name, className, size, spinning }) {
+  return jsx(Codicon, { name, className: cn('shrink-0', className), size, spinning })
+}
+
+function Chip({ icon, children, title, className }) {
+  return jsxs('span', {
+    className: cn(chipCls, className),
+    title: title || (typeof children === 'string' ? children : undefined),
+    children: [
+      icon ? jsx(Glyph, { name: icon, className: 'opacity-70', size: '0.75rem' }) : null,
+      jsx('span', { className: 'truncate', children })
+    ]
   })
 }
-
-const ACCENTS = {
-  indigo: { iconBg: 'bg-indigo-500/15 text-indigo-300', bar: 'bg-indigo-400' },
-  emerald: { iconBg: 'bg-emerald-500/15 text-emerald-300', bar: 'bg-emerald-400' },
-  sky: { iconBg: 'bg-sky-500/15 text-sky-300', bar: 'bg-sky-400' },
-  amber: { iconBg: 'bg-amber-500/15 text-amber-300', bar: 'bg-amber-400' },
-  red: { iconBg: 'bg-red-500/15 text-red-300', bar: 'bg-red-400' },
-  violet: { iconBg: 'bg-violet-500/15 text-violet-300', bar: 'bg-violet-400' }
-}
-
-// ---------------------------------------------------------------------------
-// Pieces
-// ---------------------------------------------------------------------------
 
 function ProblemBadges({ problems }) {
   if (!problems || !problems.length) return null
   return jsx('span', {
     className: 'inline-flex flex-wrap gap-1',
     children: problems.map(p =>
-      jsx('span', {
-        key: p,
-        className: problemSeverity(p) === 'bad' ? badgeBad : badgeWarn,
+      jsx(Badge, {
+        variant: problemSeverity(p) === 'bad' ? 'destructive' : 'warn',
+        size: 'xs',
         children: PROBLEM_LABELS[p] || p
-      })
+      }, p)
     )
   })
 }
 
 function StatCard({ label, value, sub, onClick, accent = 'indigo', icon = 'dashboard', active }) {
-  const a = ACCENTS[accent] || ACCENTS.indigo
-  const children = [
-    jsx('div', {
+  const body = [
+    jsxs('div', {
+      key: 'head',
       className: 'flex items-center justify-between gap-2',
       children: [
-        jsx('div', { className: sectionTitleCls, children: label }),
-        jsx('span', { className: cn('flex h-7 w-7 items-center justify-center rounded-lg', a.iconBg), children: jsx(Icon, { name: icon, className: 'h-3.5 w-3.5' }) })
+        jsx('span', { className: 'truncate text-[11px] font-medium uppercase tracking-wide text-(--ui-text-tertiary)', children: label }),
+        jsx(Glyph, { name: icon, className: accentIcon[accent] || accentIcon.indigo, size: '1rem' })
       ]
     }),
-    jsx('div', { className: 'text-2xl font-semibold leading-none tracking-tight', children: value }),
-    sub ? jsx('div', { className: 'truncate text-xs opacity-60', title: typeof sub === 'string' ? sub : undefined, children: sub }) : null
+    jsx('div', { key: 'val', className: 'truncate text-xl font-semibold leading-none tracking-tight tabular-nums', children: value }),
+    sub ? jsx('div', { key: 'sub', className: 'truncate text-xs text-(--ui-text-tertiary)', title: typeof sub === 'string' ? sub : undefined, children: sub }) : null
   ]
+  const cardCls = cn(
+    'flex flex-col gap-1.5 rounded-xl border border-(--ui-stroke-secondary) bg-(--ui-bg-card) p-3.5 text-left shadow-none transition',
+    active && 'border-(--ui-accent) bg-(--ui-bg-secondary)'
+  )
   if (onClick) {
     return jsxs('button', {
       type: 'button',
-      className: cn(statCardCls, 'cursor-pointer text-left hover:-translate-y-0.5 hover:border-white/[0.12] hover:bg-white/[0.06]', active && 'border-white/[0.16] bg-white/[0.07]'),
+      className: cn(cardCls, 'cursor-pointer hover:bg-(--ui-bg-secondary) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--ui-accent)'),
       onClick,
-      children
+      children: body
     })
   }
-  return jsxs('div', { className: statCardCls, children })
+  return jsxs('div', { className: cardCls, children: body })
 }
 
 function HealthBar({ online, offline, problems, total }) {
@@ -301,44 +277,41 @@ function HealthBar({ online, offline, problems, total }) {
   const problemPct = Math.min(100, (problems / totalSafe) * 100)
   const onlinePct = Math.min(100 - problemPct, (healthy / totalSafe) * 100)
   const offlinePct = Math.max(0, 100 - problemPct - onlinePct)
+  const legend = (tone, label) =>
+    jsxs('span', { className: 'inline-flex items-center gap-1.5 text-xs text-(--ui-text-secondary)', children: [jsx(StatusDot, { tone }), label] })
   return jsxs('div', {
-    className: cardCls,
+    className: panelCls,
     children: [
       jsxs('div', {
         className: 'flex flex-wrap items-center justify-between gap-2',
         children: [
-          jsx('div', { className: 'text-sm font-semibold', children: 'Fleet health' }),
+          jsx('span', { className: 'text-sm font-medium', children: 'Fleet health' }),
           jsxs('div', {
-            className: 'flex flex-wrap items-center gap-3 text-xs',
+            className: 'flex flex-wrap items-center gap-3',
             children: [
-              jsxs('span', { className: 'inline-flex items-center gap-1.5', children: [jsx('span', { className: 'h-2 w-2 rounded-full bg-emerald-400' }), `Healthy ${healthy}`] }),
-              jsxs('span', { className: 'inline-flex items-center gap-1.5', children: [jsx('span', { className: 'h-2 w-2 rounded-full bg-amber-400' }), `Offline ${offline}`] }),
-              jsxs('span', { className: 'inline-flex items-center gap-1.5', children: [jsx('span', { className: 'h-2 w-2 rounded-full bg-red-400' }), `Problems ${problems}`] })
+              legend('good', `Healthy ${healthy}`),
+              legend('muted', `Offline ${offline}`),
+              legend('bad', `Problems ${problems}`)
             ]
           })
         ]
       }),
       jsxs('div', {
-        className: 'flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06]',
+        className: 'flex h-2 w-full overflow-hidden rounded-full bg-(--ui-bg-tertiary)',
         children: [
-          jsx('div', { className: 'h-full bg-emerald-400/80 transition-all', style: { width: `${onlinePct}%` } }),
-          jsx('div', { className: 'h-full bg-red-400/85 transition-all', style: { width: `${problemPct}%` } }),
-          jsx('div', { className: 'h-full bg-amber-400/50 transition-all', style: { width: `${offlinePct}%` } })
+          jsx('div', { className: 'h-full bg-(--ui-success) transition-all', style: { width: `${onlinePct}%` } }),
+          jsx('div', { className: 'h-full bg-(--ui-danger) transition-all', style: { width: `${problemPct}%` } }),
+          jsx('div', { className: 'h-full bg-(--ui-text-tertiary) opacity-50 transition-all', style: { width: `${offlinePct}%` } })
         ]
       })
     ]
   })
 }
 
-function EmptyState({ icon = 'dashboard', title, hint, action }) {
-  return jsxs('div', {
-    className: cn(cardCls, 'items-center justify-center px-6 py-10 text-center'),
-    children: [
-      jsx('span', { className: 'flex h-11 w-11 items-center justify-center rounded-2xl bg-white/[0.05] opacity-70', children: jsx(Icon, { name: icon, className: 'h-5 w-5' }) }),
-      jsx('div', { className: 'text-sm font-semibold', children: title }),
-      hint ? jsx('div', { className: 'max-w-md text-[13px] opacity-60', children: hint }) : null,
-      action || null
-    ]
+function InlineEmpty({ title, description, action }) {
+  return jsx('div', {
+    className: panelCls,
+    children: jsx(EmptyState, { title, description, action })
   })
 }
 
@@ -347,6 +320,30 @@ function sheetOptionLabel(s) {
   const parts = [s.name || `Sheet ${s.id}`, first.coin, first.miner].filter(Boolean)
   return parts.join(' · ')
 }
+
+function Feedback({ message, busy, onOpenMessages }) {
+  if (!message) return null
+  const failed = message.startsWith('Failed')
+  const sent = message.startsWith('Command sent')
+  return jsxs('div', {
+    className: cn('flex flex-wrap items-center gap-2 text-xs', failed ? 'text-(--ui-danger)' : 'text-(--ui-text-secondary)'),
+    children: [
+      jsx(Glyph, { name: failed ? 'error' : 'info', className: failed ? 'text-(--ui-danger)' : 'text-(--ui-text-tertiary)', size: '0.875rem' }),
+      jsx('span', { className: 'min-w-0 flex-1', children: message }),
+      sent && onOpenMessages
+        ? jsx(Button, {
+            variant: 'text', size: 'inline',
+            onClick: onOpenMessages,
+            children: 'Open Messages'
+          })
+        : null
+    ]
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Worker card
+// ---------------------------------------------------------------------------
 
 function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy, flightSheets, onRefreshWorkers }) {
   const w = worker
@@ -361,6 +358,7 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy, 
   const [fsArmed, setFsArmed] = useState(false)
   const [fsMsg, setFsMsg] = useState('')
   const [fsBusy, setFsBusy] = useState(false)
+  const [rebootOpen, setRebootOpen] = useState(false)
   const fsArmTimer = useRef(null)
 
   const toggle = () => {
@@ -441,41 +439,62 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy, 
 
   const detailPanel = expanded
     ? jsxs('div', {
-        className: 'flex flex-col gap-2 border-t border-white/10 pt-2',
+        className: 'flex flex-col gap-3 border-t border-(--ui-stroke-tertiary) pt-3',
         children: [
-          detailLoading ? jsx('div', { className: 'text-[13px] opacity-60', children: 'Loading worker detail…' }) : null,
-          detailError ? jsx('div', { className: 'text-[13px] text-red-300', children: `Detail failed: ${detailError}` }) : null,
+          detailLoading
+            ? jsx('div', { className: 'flex items-center gap-2 text-xs text-(--ui-text-tertiary)', children: [jsx(Glyph, { name: 'refresh', spinning: true, size: '0.875rem' }), 'Loading worker detail…'] })
+            : null,
+          detailError ? jsx('div', { className: 'text-xs text-(--ui-danger)', children: `Detail failed: ${detailError}` }) : null,
           gpuRows.length
             ? jsxs('div', {
-                className: 'flex flex-col gap-1 text-[13px]',
+                className: 'flex flex-col gap-1.5',
                 children: [
                   jsx('div', { className: sectionTitleCls, children: 'GPUs' }),
-                  ...gpuRows.map((g, i) =>
-                    jsx('div', {
-                      key: i, className: 'flex flex-wrap gap-x-4',
-                      children: [
-                        g.model != null ? jsx('span', { children: String(g.model) }) : null,
-                        g.temp != null ? jsx('span', { children: `${g.temp}°C` }) : null,
-                        g.fan != null ? jsx('span', { children: `fan ${g.fan}` }) : null,
-                        g.power != null ? jsx('span', { children: fmtPower(g.power) }) : null,
-                        g.hash != null ? jsx('span', { children: fmtHash({ hash: g.hash, unit: 'H' }) }) : null
-                      ]
-                    })
-                  )
+                  jsx('div', {
+                    className: 'grid gap-2 sm:grid-cols-2',
+                    children: gpuRows.map((g, i) =>
+                      jsxs('div', {
+                        className: gpuCardCls,
+                        children: [
+                          g.model != null ? jsx('div', { className: 'truncate text-xs font-medium', title: String(g.model), children: String(g.model) }) : null,
+                          jsxs('div', {
+                            className: 'flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-(--ui-text-secondary)',
+                            children: [
+                              g.temp != null ? jsx('span', { children: `${g.temp}°C` }) : null,
+                              g.fan != null ? jsx('span', { children: `fan ${g.fan}` }) : null,
+                              g.power != null ? jsx('span', { children: fmtPower(g.power) }) : null,
+                              g.hash != null ? jsx('span', { className: 'font-mono', children: fmtHash({ hash: g.hash, unit: 'H' }) }) : null
+                            ]
+                          })
+                        ]
+                      }, i)
+                    )
+                  })
                 ]
               })
             : null,
           facts.length
             ? jsxs('div', {
-                className: 'flex flex-col gap-1 text-[13px] opacity-80',
+                className: 'flex flex-col gap-1.5',
                 children: [
                   jsx('div', { className: sectionTitleCls, children: 'Facts' }),
-                  ...facts.map(([k, v]) => jsx('div', { key: k, children: `${FACT_LABELS[k] || k}: ${v}` }))
+                  jsx('div', {
+                    className: 'grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2',
+                    children: facts.map(([k, v]) =>
+                      jsxs('div', {
+                        className: 'flex min-w-0 items-baseline gap-1.5',
+                        children: [
+                          jsx('span', { className: 'shrink-0 text-(--ui-text-tertiary)', children: `${FACT_LABELS[k] || k}:` }),
+                          jsx('span', { className: 'min-w-0 truncate', title: v, children: v })
+                        ]
+                      }, k)
+                    )
+                  })
                 ]
               })
             : null,
           !detailLoading && !detailError && !gpuRows.length && !facts.length
-            ? jsx('div', { className: 'text-[13px] opacity-60', children: 'No GPU detail reported.' })
+            ? jsx('div', { className: mutedCls, children: 'No GPU detail reported.' })
             : null
         ]
       })
@@ -483,122 +502,116 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy, 
 
   const execConsole = controls
     ? jsxs('div', {
-        className: 'flex flex-col gap-1.5 pt-1',
+        className: 'flex flex-col gap-2 border-t border-(--ui-stroke-tertiary) pt-3',
         children: [
           jsx('div', { className: sectionTitleCls, children: 'Quick commands' }),
-          jsxs('div', {
+          jsx('div', {
             className: 'flex flex-wrap gap-1.5',
-            children: PRESET_COMMANDS.map(pc => jsx('button', {
-              key: pc.cmd, type: 'button', className: btnCls,
-              disabled: execBusy || busy, title: pc.cmd,
-              onClick: () => runPreset(pc), children: pc.label
-            }))
+            children: PRESET_COMMANDS.map(pc =>
+              jsx(Button, {
+                type: 'button', variant: 'secondary', size: 'xs',
+                disabled: execBusy || busy, title: pc.cmd,
+                onClick: () => runPreset(pc),
+                children: pc.label
+              }, pc.cmd)
+            )
           }),
           jsxs('div', {
-            className: 'flex gap-2',
+            className: 'flex flex-wrap gap-2',
             children: [
-              jsx('input', {
-                className: inputCls, type: 'text', value: cmd,
-                placeholder: 'Custom shell command (advanced)…', 'aria-label': `Exec command for ${w.name || w.id}`,
-                onChange: e => setCmd(e.target.value)
+              jsx(Input, {
+                className: 'min-w-[180px] flex-1',
+                type: 'text', value: cmd,
+                placeholder: 'Custom shell command (advanced)…',
+                'aria-label': `Exec command for ${w.name || w.id}`,
+                onChange: e => setCmd(e.target.value),
+                onKeyDown: e => { if (e.key === 'Enter' && !execBusy && cmd.trim()) runExec() }
               }),
-              jsx('button', {
-                type: 'button', className: btnCls, disabled: execBusy || busy || !cmd.trim(),
-                onClick: runExec, children: 'Run'
+              jsx(Button, {
+                type: 'button', variant: 'secondary', size: 'sm',
+                disabled: execBusy || busy || !cmd.trim(),
+                loading: execBusy && !!cmd.trim(),
+                onClick: runExec,
+                children: 'Run'
               })
             ]
           }),
-          execMsg
-            ? jsxs('div', {
-                className: 'flex flex-wrap items-center gap-2 text-xs opacity-80',
-                children: [
-                  jsx('span', { children: execMsg }),
-                  execMsg.startsWith('Command sent')
-                    ? jsx('button', {
-                        type: 'button', className: btnCls,
-                        onClick: () => onShowMessages && onShowMessages(farmId),
-                        children: 'Open Messages'
-                      })
-                    : null
-                ]
-              })
-            : null
+          jsx(Feedback, { message: execMsg, onOpenMessages: () => onShowMessages && onShowMessages(farmId) })
         ]
       })
     : null
 
   const fsControls = controls && flightSheets && flightSheets.length
     ? jsxs('div', {
-        className: 'flex flex-col gap-1.5 pt-1',
+        className: 'flex flex-col gap-2 border-t border-(--ui-stroke-tertiary) pt-3',
         children: [
           jsx('div', { className: sectionTitleCls, children: 'Flight sheet' }),
           jsxs('div', {
-            className: 'flex flex-wrap gap-2',
+            className: 'flex flex-wrap items-center gap-2',
             children: [
-              jsx('select', {
-                className: inputCls + ' max-w-xs', value: fsSel,
-                'aria-label': `Flight sheet for ${w.name || w.id}`,
-                onChange: e => { setFsSel(e.target.value); setFsArmed(false) },
+              jsxs(Select, {
+                value: fsSel || undefined,
+                onValueChange: v => { setFsSel(v); setFsArmed(false) },
                 children: [
-                  jsx('option', { value: '', children: 'Choose a flight sheet…' }),
-                  ...flightSheets.map(s =>
-                    jsx('option', { key: s.id, value: String(s.id), children: sheetOptionLabel(s) })
-                  )
+                  jsx(SelectTrigger, {
+                    className: 'min-w-[200px] max-w-xs flex-1',
+                    'aria-label': `Flight sheet for ${w.name || w.id}`,
+                    children: jsx(SelectValue, { placeholder: 'Choose a flight sheet…' })
+                  }),
+                  jsx(SelectContent, {
+                    children: flightSheets.map(s =>
+                      jsx(SelectItem, { value: String(s.id), children: sheetOptionLabel(s) }, s.id)
+                    )
+                  })
                 ]
               }),
-              jsx('button', {
-                type: 'button', className: fsArmed ? dangerBtnCls : btnCls,
+              jsx(Button, {
+                type: 'button',
+                variant: fsArmed ? 'destructiveOutline' : 'secondary',
+                size: 'sm',
                 disabled: fsBusy || busy || !fsSel,
+                loading: fsBusy,
                 onClick: applyFlightSheetClick,
                 children: fsArmed ? 'Confirm apply?' : 'Apply'
               })
             ]
           }),
-          fsMsg
-            ? jsx('div', {
-                className: cn('text-xs opacity-80', fsMsg.startsWith('Failed') && 'text-red-300'),
-                children: fsMsg
-              })
-            : null
+          jsx(Feedback, { message: fsMsg })
         ]
       })
     : null
 
   const hasProblems = (w.problems || []).length > 0
-  const rowBorder = !w.online
-    ? 'border-l-zinc-500/40 opacity-75'
+  const borderColor = !w.online
+    ? 'var(--ui-text-tertiary)'
     : hasProblems
-      ? 'border-l-red-400/70'
-      : 'border-l-emerald-400/60'
+      ? 'var(--ui-danger)'
+      : 'var(--ui-success)'
 
   return jsxs('div', {
-    className: cn(cardCls, 'gap-2.5 border-l-2 p-4 hover:border-white/[0.1] hover:bg-white/[0.04]', rowBorder),
+    className: cn(workerPanelCls, !w.online && 'opacity-80'),
+    style: { borderLeftColor: borderColor },
     children: [
       jsxs('div', {
         className: 'flex flex-wrap items-center gap-2',
         children: [
-          jsx('button', {
-            type: 'button', className: cn('flex flex-1 items-center gap-2 text-left text-sm font-semibold', !w.online && 'opacity-80'),
+          jsxs(Button, {
+            type: 'button', variant: 'ghost', size: 'sm',
+            className: 'min-w-0 flex-1 justify-start gap-1.5 px-1 text-sm font-semibold',
             'aria-expanded': expanded, onClick: toggle,
             title: 'Toggle worker detail',
             children: [
-              jsx('span', {
-                className: cn('flex h-6 w-6 items-center justify-center rounded-lg bg-white/[0.05] transition', expanded && 'rotate-90 bg-white/[0.1]'),
-                children: jsx(Icon, { name: 'chevron', className: 'h-3.5 w-3.5' })
-              }),
-              w.name || `worker ${w.id}`
+              jsx(Glyph, { name: 'chevron-right', className: cn('transition-transform', expanded && 'rotate-90'), size: '0.875rem' }),
+              jsx('span', { className: 'truncate', children: w.name || `worker ${w.id}` })
             ]
           }),
-          jsxs('span', {
-            className: w.online ? badgeOk : badgeOff,
-            children: [
-              jsx('span', { className: cn('h-1.5 w-1.5 rounded-full', w.online ? 'bg-emerald-400' : 'bg-zinc-400') }),
-              w.online ? 'Online' : 'Offline'
-            ]
+          jsxs(Badge, {
+            variant: w.online ? 'success' : 'muted',
+            children: [jsx(StatusDot, { tone: w.online ? 'good' : 'muted' }), w.online ? 'Online' : 'Offline']
           }),
           jsx(ProblemBadges, { problems: w.problems }),
-          w.overloaded && !(w.problems || []).includes('overload')
-            ? jsx('span', { className: badgeWarn, children: 'Overload' })
+          w.overloaded && !(w.problems || []).some(p => p === 'overload' || p === 'overloaded')
+            ? jsx(Badge, { variant: 'warn', children: 'Overload' })
             : null
         ]
       }),
@@ -606,63 +619,67 @@ function WorkerRow({ worker, farmId, controls, onControl, onShowMessages, busy, 
         className: 'flex flex-wrap items-center gap-1.5',
         children: [
           w.gpus_online != null
-            ? jsxs('span', {
-                className: chipCls,
-                children: [
-                  jsx(Icon, { name: 'cpu', className: 'h-3.5 w-3.5 opacity-60' }),
-                  `${w.gpus_online} online${w.gpus_offline ? ` · ${w.gpus_offline} off` : ''}`
-                ]
+            ? jsx(Chip, {
+                icon: 'circuit-board',
+                children: `${w.gpus_online} online${w.gpus_offline ? ` · ${w.gpus_offline} off` : ''}`
               })
             : null,
           w.power_draw != null
-            ? jsxs('span', {
-                className: chipCls,
-                children: [jsx(Icon, { name: 'zap', className: 'h-3.5 w-3.5 opacity-60' }), fmtPower(w.power_draw)]
-              })
+            ? jsx(Chip, { icon: 'zap', children: fmtPower(w.power_draw) })
             : null,
           ...(w.hashrates || []).map((h, i) =>
-            jsx('span', {
-              key: i,
-              className: cn(chipCls, 'bg-indigo-500/10 font-mono text-indigo-200'),
+            jsx(Chip, {
+              icon: 'pulse',
+              className: 'font-mono text-(--ui-accent)',
               children: fmtHash(h)
-            })
+            }, i)
           ),
           (w.flight_sheet_label || w.flight_sheet_id != null)
-            ? jsxs('span', {
-                className: cn(chipCls, 'opacity-80'),
-                children: [
-                  jsx(Icon, { name: 'layers', className: 'h-3.5 w-3.5 opacity-60' }),
-                  `${w.flight_sheet_label || `Sheet ${w.flight_sheet_id}`}${w.flight_sheet_id != null ? ` (#${w.flight_sheet_id})` : ''}`
-                ]
+            ? jsx(Chip, {
+                icon: 'layers',
+                children: `${w.flight_sheet_label || `Sheet ${w.flight_sheet_id}`}${w.flight_sheet_id != null ? ` (#${w.flight_sheet_id})` : ''}`
               })
             : null
         ]
       }),
       w.gpu_models && w.gpu_models.length
-        ? jsx('div', { className: 'truncate text-xs opacity-50', title: w.gpu_models.filter(Boolean).join(', '), children: w.gpu_models.filter(Boolean).join(' · ') })
+        ? jsx('div', {
+            className: 'truncate text-xs text-(--ui-text-tertiary)',
+            title: w.gpu_models.filter(Boolean).join(', '),
+            children: w.gpu_models.filter(Boolean).join(' · ')
+          })
         : null,
       detailPanel,
       controls
         ? jsxs('div', {
-            className: 'flex flex-wrap gap-2 pt-1',
+            className: 'flex flex-wrap gap-2 border-t border-(--ui-stroke-tertiary) pt-3',
             children: [
-              jsx('button', {
-                type: 'button', className: btnCls, disabled: busy,
-                onClick: () => onControl('miner', farmId, w, 'restart'),
-                children: [jsx(Icon, { name: 'play', className: 'h-3.5 w-3.5' }), 'Restart miner']
+              jsxs(Button, {
+                type: 'button', variant: 'secondary', size: 'sm', disabled: busy,
+                onClick: () => { onControl('miner', farmId, w, 'restart').catch(() => {}) },
+                children: [jsx(Glyph, { name: 'debug-restart', size: '0.875rem' }), 'Restart miner']
               }),
-              jsx('button', {
-                type: 'button', className: dangerBtnCls, disabled: busy,
-                onClick: () => {
-                  if (window.confirm(`Reboot ${w.name}?`)) onControl('reboot', farmId, w)
-                },
-                children: [jsx(Icon, { name: 'power', className: 'h-3.5 w-3.5' }), 'Reboot…']
+              jsxs(Button, {
+                type: 'button', variant: 'destructiveOutline', size: 'sm', disabled: busy,
+                onClick: () => setRebootOpen(true),
+                children: [jsx(Glyph, { name: 'power', size: '0.875rem' }), 'Reboot…']
               })
             ]
           })
         : null,
       fsControls,
-      execConsole
+      execConsole,
+      jsx(ConfirmDialog, {
+        open: rebootOpen,
+        onClose: () => setRebootOpen(false),
+        title: `Reboot ${w.name || `worker ${w.id}`}?`,
+        description: 'The rig goes offline while it restarts, and its miner comes back up on the current flight sheet.',
+        confirmLabel: 'Reboot',
+        busyLabel: 'Rebooting…',
+        doneLabel: 'Sent',
+        destructive: true,
+        onConfirm: () => onControl('reboot', farmId, w)
+      })
     ]
   })
 }
@@ -707,37 +724,35 @@ function SrbVersionEditor({ sheet, item, controls, onChanged }) {
   }
 
   return jsxs('div', {
-    className: 'flex flex-col gap-1 pt-1',
+    className: 'flex flex-col gap-1.5 pt-2',
     children: [
       jsxs('div', {
-        className: 'flex flex-wrap gap-2',
+        className: 'flex flex-wrap items-center gap-2',
         children: [
-          jsx('input', {
-            className: inputCls + ' max-w-[180px]', type: 'text', value: version,
+          jsx(Input, {
+            className: 'max-w-[180px] font-mono',
+            type: 'text', value: version,
             'aria-label': `SRBMiner version for sheet ${sheet.id}`,
             placeholder: 'SRBMiner version…',
             onChange: e => { setVersion(e.target.value); setArmed(false) }
           }),
           controls
-            ? jsx('button', {
-                type: 'button', className: armed ? dangerBtnCls : btnCls,
+            ? jsx(Button, {
+                type: 'button',
+                variant: armed ? 'destructiveOutline' : 'secondary',
+                size: 'sm',
                 disabled: busyLocal || !version.trim(),
+                loading: busyLocal,
                 onClick: onClick,
                 children: armed ? 'Confirm set?' : 'Set'
               })
             : null
         ]
       }),
-      msg
-        ? jsx('div', {
-            className: cn('text-xs opacity-80', msg.startsWith('Failed') && 'text-red-300'),
-            children: msg
-          })
-        : null
+      jsx(Feedback, { message: msg })
     ]
   })
 }
-
 
 function ApplySheetToWorker({ sheet, workers, onApplied }) {
   const [sel, setSel] = useState('')
@@ -778,40 +793,43 @@ function ApplySheetToWorker({ sheet, workers, onApplied }) {
   }
 
   return jsxs('div', {
-    className: 'flex flex-col gap-1.5 border-t border-white/10 pt-2',
+    className: 'flex flex-col gap-2 border-t border-(--ui-stroke-tertiary) pt-3',
     children: [
       jsx('div', { className: sectionTitleCls, children: 'Apply to worker' }),
       jsxs('div', {
-        className: 'flex flex-wrap gap-2',
+        className: 'flex flex-wrap items-center gap-2',
         children: [
-          jsx('select', {
-            className: inputCls + ' max-w-xs', value: sel,
-            'aria-label': `Worker for sheet ${sheet.id}`,
-            onChange: e => { setSel(e.target.value); setArmed(false) },
+          jsxs(Select, {
+            value: sel || undefined,
+            onValueChange: v => { setSel(v); setArmed(false) },
             children: [
-              jsx('option', { value: '', children: 'Choose a worker\u2026' }),
-              ...(workers || []).map(w =>
-                jsx('option', {
-                  key: `${w.farmId}:${w.id}`, value: `${w.farmId}:${w.id}`,
-                  children: `${w.name || `worker ${w.id}`}${w.farmName ? ` \u00b7 ${w.farmName}` : ''}${w.online ? '' : ' (offline)'}${w.flight_sheet_id != null ? ` \u00b7 now #${w.flight_sheet_id}` : ''}`
-                })
-              )
+              jsx(SelectTrigger, {
+                className: 'min-w-[200px] max-w-md flex-1',
+                'aria-label': `Worker for sheet ${sheet.id}`,
+                children: jsx(SelectValue, { placeholder: 'Choose a worker…' })
+              }),
+              jsx(SelectContent, {
+                children: (workers || []).map(w =>
+                  jsx(SelectItem, {
+                    value: `${w.farmId}:${w.id}`,
+                    children: `${w.name || `worker ${w.id}`}${w.farmName ? ` · ${w.farmName}` : ''}${w.online ? '' : ' (offline)'}${w.flight_sheet_id != null ? ` · now #${w.flight_sheet_id}` : ''}`
+                  }, `${w.farmId}:${w.id}`)
+                )
+              })
             ]
           }),
-          jsx('button', {
-            type: 'button', className: armed ? dangerBtnCls : btnCls,
+          jsx(Button, {
+            type: 'button',
+            variant: armed ? 'destructiveOutline' : 'secondary',
+            size: 'sm',
             disabled: busyLocal || !sel,
+            loading: busyLocal,
             onClick: onClick,
             children: armed ? 'Confirm apply?' : 'Apply'
           })
         ]
       }),
-      msg
-        ? jsx('div', {
-            className: cn('text-xs opacity-80', msg.startsWith('Failed') && 'text-red-300'),
-            children: msg
-          })
-        : null
+      jsx(Feedback, { message: msg })
     ]
   })
 }
@@ -819,46 +837,43 @@ function ApplySheetToWorker({ sheet, workers, onApplied }) {
 function FlightSheetCard({ sheet, controls, onChanged, workers, onApplied }) {
   const wc = sheet.workers_count || 0
   return jsxs('div', {
-    className: cardCls,
+    className: panelCls,
     children: [
       jsxs('div', {
         className: 'flex flex-wrap items-center gap-2',
         children: [
           jsx('span', {
-            className: 'flex h-8 w-8 items-center justify-center rounded-lg bg-violet-500/15 text-violet-300',
-            children: jsx(Icon, { name: 'layers', className: 'h-4 w-4' })
+            className: 'flex size-8 shrink-0 items-center justify-center rounded-md bg-(--ui-bg-tertiary) text-(--ui-purple)',
+            children: jsx(Glyph, { name: 'layers', size: '1rem' })
           }),
-          jsx('span', {
-            className: 'text-sm font-semibold',
-            children: sheet.name || 'Unnamed sheet'
-          }),
-          jsx('span', { className: 'text-xs opacity-50', children: `#${sheet.id}` }),
-          jsxs('span', {
-            className: cn(badgeBase, wc ? 'bg-indigo-500/15 text-indigo-300' : 'bg-white/[0.07] opacity-70'),
-            children: [`used by ${wc} worker${wc === 1 ? '' : 's'}`]
+          jsx('span', { className: 'text-sm font-semibold', children: sheet.name || 'Unnamed sheet' }),
+          jsx('span', { className: 'text-xs text-(--ui-text-tertiary)', children: `#${sheet.id}` }),
+          jsx(Badge, {
+            variant: wc ? 'default' : 'muted',
+            children: `used by ${wc} worker${wc === 1 ? '' : 's'}`
           })
         ]
       }),
       ...((sheet.items || []).length
         ? sheet.items.map((item, i) =>
             jsxs('div', {
-              key: i, className: 'flex flex-col gap-1 rounded-xl bg-white/[0.025] p-2.5',
+              key: i, className: subPanelCls,
               children: [
                 jsxs('div', {
-                  className: 'flex flex-wrap items-center gap-1.5 text-[12px]',
+                  className: 'flex flex-wrap items-center gap-1.5 text-xs',
                   children: [
-                    item.coin ? jsx('span', { className: cn(badgeBase, 'bg-indigo-500/15 text-indigo-300'), children: item.coin }) : null,
-                    item.miner ? jsx('span', { className: cn(badgeBase, 'bg-white/[0.07]'), children: [item.miner, item.miner_alt].filter(Boolean).join(' ') }) : null,
-                    item.version ? jsx('span', { className: cn(chipCls, 'font-mono'), children: item.version }) : null,
-                    item.pool ? jsx('span', { className: 'truncate opacity-60', title: item.pool, children: item.pool }) : null,
-                    item.wallet ? jsx('span', { className: 'opacity-50', children: item.wallet }) : null
+                    item.coin ? jsx(Badge, { variant: 'default', children: item.coin }) : null,
+                    item.miner ? jsx(Badge, { variant: 'muted', children: [item.miner, item.miner_alt].filter(Boolean).join(' ') }) : null,
+                    item.version ? jsx('span', { className: 'font-mono text-[11px] text-(--ui-text-secondary)', children: item.version }) : null,
+                    item.pool ? jsx('span', { className: 'min-w-0 flex-1 truncate text-(--ui-text-secondary)', title: item.pool, children: item.pool }) : null,
+                    item.wallet ? jsx('span', { className: 'truncate text-(--ui-text-tertiary)', title: item.wallet, children: item.wallet }) : null
                   ]
                 }),
                 jsx(SrbVersionEditor, { sheet, item, controls, onChanged })
               ]
             })
           )
-        : [jsx('div', { key: 'none', className: 'text-[13px] opacity-60', children: 'No items reported.' })]),
+        : [jsx('div', { key: 'none', className: mutedCls, children: 'No items reported.' })]),
       controls && workers && workers.length
         ? jsx(ApplySheetToWorker, { sheet, workers, onApplied })
         : null
@@ -887,6 +902,7 @@ function HivePage() {
   const [settings, setSettings] = useState(null)
   const [tokenInput, setTokenInput] = useState('')
   const [testResult, setTestResult] = useState('')
+  const [testing, setTesting] = useState(false)
   const [loading, setLoading] = useState(true)
   const [reachable, setReachable] = useState(null)
   const [workersErrorByFarm, setWorkersErrorByFarm] = useState({})
@@ -901,6 +917,7 @@ function HivePage() {
   const [farmFilter, setFarmFilter] = useState('all')
   const [messageFilter, setMessageFilter] = useState('all')
   const [sheetSearch, setSheetSearch] = useState('')
+  const [clearOpen, setClearOpen] = useState(false)
   const timer = useRef(null)
   const loadReqRef = useRef(0)
   const msgReqRef = useRef(0)
@@ -980,7 +997,9 @@ function HivePage() {
 
   useEffect(() => {
     if (tab === 'settings' && !settings) {
-      rest('/settings').then(d => { setSettings(d); setSettingsOrig(d) }).catch(() => {})
+      rest('/settings')
+        .then(d => { setSettings(d); setSettingsOrig(d) })
+        .catch(e => setError(friendlyError(e)))
     }
   }, [tab, settings])
 
@@ -1073,25 +1092,39 @@ function HivePage() {
     try {
       await fn()
     } catch (e) {
-      host.notify({ kind: 'error', message: friendlyError(e) })
+      const msg = friendlyError(e)
+      host.notify({ kind: 'error', message: msg })
     } finally {
       setBusy(false)
     }
   }
 
-  const onControl = (kind, farmId, worker, action) =>
-    act(async () => {
+  const onControl = async (kind, farmId, worker, action) => {
+    setBusy(true)
+    try {
       if (kind === 'miner') await post(`/farms/${farmId}/workers/${worker.id}/miner`, { action })
       if (kind === 'reboot') await post(`/farms/${farmId}/workers/${worker.id}/reboot`, {})
       host.notify({ kind: 'info', message: `${kind === 'miner' ? `Miner ${action}` : 'Reboot'} sent to ${worker.name}` })
       setTimeout(() => load(true), 3000)
-    })
+    } catch (e) {
+      const msg = friendlyError(e)
+      host.notify({ kind: 'error', message: msg })
+      throw new Error(msg)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const goToMessages = (farmId) => {
     ++msgReqRef.current
     setMessages([])
     setFarmSel(farmId)
     setTab('messages')
+  }
+
+  const updateSettings = patch => {
+    setSettings(prev => prev ? { ...prev, ...patch } : prev)
+    setTestResult('')
   }
 
   const saveSettings = () =>
@@ -1106,118 +1139,76 @@ function HivePage() {
       setSettings(saved)
       setSettingsOrig(saved)
       setTokenInput('')
+      setTestResult('')
       host.notify({ kind: 'info', message: 'Hive OS settings saved' })
       load(true)
     })
 
-  const clearToken = () =>
-    act(async () => {
+  const clearTokenNow = async () => {
+    setTestResult('')
+    try {
       const saved = await post('/settings', { api_token: '__clear__' })
       setSettings(saved)
       setSettingsOrig(saved)
       setReachable(false)
       setStatus(prev => prev ? { ...prev, configured: false } : prev)
       host.notify({ kind: 'info', message: 'Hive OS API token cleared' })
-    })
+    } catch (e) {
+      throw new Error(friendlyError(e))
+    }
+  }
 
-  const testConnection = () =>
-    act(async () => {
-      setTestResult('Testing…')
-      try {
-        const r = await post('/test', {})
-        setReachable(true)
-        setTestResult(`Connected — ${r.farms} farm(s) visible`)
-      } catch (e) {
-        setReachable(false)
-        setTestResult(`Failed: ${friendlyError(e)}`)
-      }
-    })
+  const testConnection = async () => {
+    setTesting(true)
+    setTestResult('')
+    try {
+      const r = await post('/test', {})
+      setReachable(true)
+      setTestResult(`Connected — ${r.farms} farm(s) visible`)
+    } catch (e) {
+      setReachable(false)
+      setTestResult(`Failed: ${friendlyError(e)}`)
+    } finally {
+      setTesting(false)
+    }
+  }
 
   const connState = !status || !status.configured
-    ? { label: 'Not configured', dot: 'bg-zinc-400', cls: 'bg-white/[0.06] text-zinc-300' }
+    ? { label: 'Not configured', badge: 'muted', dot: 'muted' }
     : reachable === false
-      ? { label: 'Offline', dot: 'bg-red-400', cls: 'bg-red-500/10 text-red-300' }
+      ? { label: 'Offline', badge: 'destructive', dot: 'bad' }
       : reachable
-        ? { label: 'Live', dot: 'bg-emerald-400', cls: 'bg-emerald-500/10 text-emerald-300' }
-        : { label: 'Connecting…', dot: 'bg-amber-400', cls: 'bg-amber-500/10 text-amber-300' }
+        ? { label: 'Live', badge: 'success', dot: 'good' }
+        : { label: 'Connecting…', badge: 'warn', dot: 'warn' }
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: 'dashboard' },
-    { id: 'workers', label: 'Workers', icon: 'server', count: allWorkers.length },
-    { id: 'messages', label: 'Messages', icon: 'message', count: messages.length || null },
+    { id: 'workers', label: 'Workers', icon: 'server-process', count: allWorkers.length },
+    { id: 'messages', label: 'Messages', icon: 'comment-discussion', count: messages.length || null },
     { id: 'flight-sheets', label: 'Flight Sheets', icon: 'layers', count: flightSheets.length || null },
-    { id: 'settings', label: 'Settings', icon: 'settings' }
+    { id: 'settings', label: 'Settings', icon: 'settings-gear' }
   ]
 
-  const header = jsxs('div', {
-    className: 'relative shrink-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-br from-indigo-500/[0.16] via-white/[0.04] to-emerald-500/[0.07] p-4',
-    children: [
-      jsxs('div', {
-        className: 'relative flex flex-wrap items-center gap-3',
+  const errorBanner = error
+    ? jsxs('div', {
+        role: 'alert',
+        className: 'flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive',
         children: [
-          jsxs('div', {
-            className: 'flex items-center gap-3',
-            children: [
-              jsx('span', {
-                className: 'flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400/90 to-orange-500/90 text-white shadow-lg shadow-orange-500/20',
-                children: jsx(Icon, { name: 'flame', className: 'h-5 w-5' })
-              }),
-              jsxs('div', {
-                className: 'flex flex-col',
-                children: [
-                  jsx('div', { className: 'text-lg font-semibold leading-tight tracking-tight', children: 'Hive OS' }),
-                  jsx('div', { className: 'text-[11px] uppercase tracking-[0.16em] opacity-50', children: 'Mining fleet' })
-                ]
-              })
-            ]
+          jsx(Glyph, { name: 'error', size: '1rem' }),
+          jsx('span', { className: 'min-w-0 flex-1', children: error }),
+          jsxs(Button, {
+            type: 'button', variant: 'secondary', size: 'xs',
+            onClick: () => act(() => load(true)),
+            children: [jsx(Glyph, { name: 'refresh', spinning: busy, size: '0.75rem' }), 'Retry']
           }),
-          jsxs('span', {
-            className: cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium', connState.cls),
-            title: 'Plugin backend connection status',
-            children: [
-              jsx('span', { className: cn('h-1.5 w-1.5 rounded-full', connState.dot, (reachable && status && status.configured) ? 'animate-pulse' : '') }),
-              connState.label
-            ]
-          }),
-          jsx('span', { className: 'flex-1' }),
-          updatedAt
-            ? jsxs('span', {
-                className: 'inline-flex items-center gap-1.5 text-xs opacity-50',
-                title: updatedAt.toLocaleString(),
-                children: [jsx(Icon, { name: 'clock', className: 'h-3.5 w-3.5' }), `Updated ${fmtAgo(updatedAt, nowTick)}`]
-              })
-            : null,
-          jsx('button', {
-            type: 'button', className: btnCls, disabled: busy || refreshing,
-            onClick: async () => {
-              setRefreshing(true)
-              try { await load(true) } finally { setRefreshing(false) }
-            },
-            children: [
-              jsx(Icon, { name: 'refresh', className: cn('h-3.5 w-3.5', refreshing && 'animate-spin') }),
-              refreshing ? 'Refreshing…' : 'Refresh'
-            ]
+          jsx(Button, {
+            type: 'button', variant: 'ghost', size: 'xs',
+            onClick: () => setError(''),
+            children: 'Dismiss'
           })
         ]
-      }),
-      jsx('div', {
-        className: 'relative mt-4 flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.05] bg-black/10 p-1',
-        children: tabs.map(t =>
-          jsxs('button', {
-            key: t.id, type: 'button', role: 'tab', 'aria-selected': tab === t.id, className: tabCls(tab === t.id),
-            onClick: () => setTab(t.id),
-            children: [
-              jsx(Icon, { name: t.icon, className: 'h-3.5 w-3.5' }),
-              t.label,
-              t.count != null
-                ? jsx('span', { className: 'ml-0.5 rounded-md bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums', children: String(t.count) })
-                : null
-            ]
-          })
-        )
       })
-    ]
-  })
+    : null
 
   let body
   if (loading && !status) {
@@ -1225,49 +1216,25 @@ function HivePage() {
       className: 'flex flex-col gap-4',
       children: [
         jsx('div', { className: 'grid grid-cols-2 gap-3 lg:grid-cols-5', children: [0, 1, 2, 3, 4].map(i =>
-          jsxs('div', {
-            key: i, className: 'animate-pulse rounded-2xl border border-white/[0.05] bg-white/[0.03] p-4',
-            children: [
-              jsx('div', { className: 'mb-3 h-3 w-1/3 rounded bg-white/[0.08]' }),
-              jsx('div', { className: 'h-6 w-2/3 rounded bg-white/[0.07]' })
-            ]
-          })
+          jsxs('div', { className: panelCls, children: [jsx(Skeleton, { className: 'h-3 w-20' }), jsx(Skeleton, { className: 'h-6 w-28' }), jsx(Skeleton, { className: 'h-2.5 w-16' })] }, i)
         ) }),
-        [0, 1, 2].map(i =>
-          jsx('div', {
-            key: i, className: 'animate-pulse rounded-2xl border border-white/[0.05] bg-white/[0.03] p-4',
-            children: jsxs('div', {
-              className: 'flex flex-col gap-2.5',
-              children: [
-                jsx('div', { className: 'h-4 w-1/3 rounded bg-white/[0.08]' }),
-                jsx('div', { className: 'h-3 w-2/3 rounded bg-white/[0.06]' }),
-                jsx('div', { className: 'h-3 w-1/2 rounded bg-white/[0.06]' })
-              ]
-            })
-          })
-        )
+        jsx(Skeleton, { className: 'h-16 w-full' }),
+        jsx(Skeleton, { className: 'h-28 w-full' }),
+        jsx(Skeleton, { className: 'h-28 w-full' })
       ]
     })
   } else if (status && !status.configured && tab !== 'settings') {
-    body = jsxs('div', {
-      className: cn(cardCls, 'items-center gap-3 px-6 py-10 text-center'),
-      children: [
-        jsx('span', {
-          className: 'flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/90 to-orange-500/90 text-white shadow-lg shadow-orange-500/20',
-          children: jsx(Icon, { name: 'flame', className: 'h-6 w-6' })
-        }),
-        jsx('div', { className: 'text-base font-semibold', children: 'Connect your Hive OS account' }),
-        jsx('div', {
-          className: 'max-w-lg text-[13px] opacity-70',
-          children:
-            'Create a personal API token in your Hive OS account (Settings → Authentication tokens), then paste it on this page’s Settings tab. The token is stored locally with owner-only permissions and is never shown back.'
-        }),
-        jsx('button', {
-          type: 'button', className: primaryBtnCls,
+    body = jsx('div', {
+      className: panelCls,
+      children: jsx(EmptyState, {
+        title: 'Connect your Hive OS account',
+        description: 'Create a personal API token in your Hive OS account (Settings → Authentication tokens), then paste it on this page’s Settings tab. The token is stored locally with owner-only permissions and is never shown back.',
+        action: jsxs(Button, {
+          type: 'button', variant: 'default',
           onClick: () => setTab('settings'),
-          children: [jsx(Icon, { name: 'settings', className: 'h-3.5 w-3.5' }), 'Open Settings']
+          children: [jsx(Glyph, { name: 'settings-gear', size: '0.875rem' }), 'Open Settings']
         })
-      ]
+      })
     })
   } else if (tab === 'overview') {
     body = jsxs('div', {
@@ -1280,20 +1247,20 @@ function HivePage() {
             jsx(StatCard, {
               label: 'Workers online',
               value: `${onlineWorkers.length}/${allWorkers.length}`,
-              accent: 'emerald', icon: 'server',
+              accent: 'emerald', icon: 'server-process',
               onClick: () => setTab('workers')
             }),
             jsx(StatCard, {
               label: 'GPUs online',
               value: String(gpusOnline),
               sub: gpusOffline ? `${gpusOffline} offline` : undefined,
-              accent: 'sky', icon: 'cpu'
+              accent: 'sky', icon: 'circuit-board'
             }),
             jsx(StatCard, { label: 'Power draw', value: fmtPower(totalPower), accent: 'amber', icon: 'zap' }),
             jsx(StatCard, {
               label: 'Rigs with problems',
               accent: problemWorkers.length ? 'red' : 'emerald',
-              icon: 'alert',
+              icon: 'warning',
               onClick: () => { setProblemsOnly(true); setTab('workers') },
               value: String(problemWorkers.length),
               sub: problemWorkers.length
@@ -1305,7 +1272,7 @@ function HivePage() {
                 key: `${h.algo || ''}-${h.coin || ''}-${h.unit || ''}`,
                 label: `Hashrate${(h.coin || h.algo) ? ` · ${h.coin || h.algo}` : ''}`,
                 value: fmtHash(h),
-                accent: 'violet', icon: 'flame'
+                accent: 'violet', icon: 'pulse'
               })
             )
           ]
@@ -1319,9 +1286,9 @@ function HivePage() {
             })
           : null,
         !farms.length && !loading
-          ? jsx(EmptyState, {
-              icon: 'layers', title: 'No farms reported yet',
-              hint: 'Add a farm in Hive OS, or check your token on the Settings tab.'
+          ? jsx(InlineEmpty, {
+              title: 'No farms reported yet',
+              description: 'Add a farm in Hive OS, or check your token on the Settings tab.'
             })
           : null,
         ...farms.map(farm => {
@@ -1332,17 +1299,20 @@ function HivePage() {
             key: farm.id, className: 'flex flex-col gap-2',
             children: [
               jsxs('div', {
-                className: 'flex flex-wrap items-center gap-2 px-1',
+                className: 'flex flex-wrap items-center gap-2 px-0.5',
                 children: [
-                  jsx('div', { className: cn(sectionTitleCls, 'text-[12px]'), children: farm.name || `farm ${farm.id}` }),
-                  jsx('span', { className: badgeOff, children: `${farmOnline}/${farmWorkers.length} online` }),
-                  farmProblems ? jsx('span', { className: badgeBad, children: `${farmProblems} with problems` }) : null
+                  jsx('div', { className: 'text-xs font-semibold uppercase tracking-wide text-(--ui-text-secondary)', children: farm.name || `farm ${farm.id}` }),
+                  jsx(Badge, { variant: 'muted', size: 'xs', children: `${farmOnline}/${farmWorkers.length} online` }),
+                  farmProblems ? jsx(Badge, { variant: 'destructive', size: 'xs', children: `${farmProblems} with problems` }) : null
                 ]
               }),
               workersErrorByFarm[farm.id]
-                ? jsx('div', { className: 'rounded-xl bg-red-500/10 p-3 text-[13px] text-red-200', children: `Workers failed to load for this farm: ${workersErrorByFarm[farm.id]}` })
+                ? jsxs('div', {
+                    className: 'flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive',
+                    children: [jsx(Glyph, { name: 'error', size: '0.875rem' }), `Workers failed to load for this farm: ${workersErrorByFarm[farm.id]}`]
+                  })
                 : !farmWorkers.length
-                  ? jsx('div', { className: 'text-sm opacity-60', children: 'No workers reported for this farm.' })
+                  ? jsx('div', { className: mutedCls, children: 'No workers reported for this farm.' })
                   : null,
               ...([...farmWorkers].sort((a, b) => {
                 const rank = w => ((w.problems || []).length ? 0 : w.online ? 1 : 2)
@@ -1353,7 +1323,7 @@ function HivePage() {
                   controls: !!(status && status.allow_control),
                   onControl, onShowMessages: goToMessages, busy,
                   flightSheets, onRefreshWorkers: () => load(true)
-                })
+                }, w.id)
               ))
             ]
           })
@@ -1365,60 +1335,65 @@ function HivePage() {
       className: 'flex flex-col gap-3',
       children: [
         jsxs('div', {
-          className: cn(cardCls, 'gap-3 p-3'),
+          className: panelTightCls,
           children: [
             jsxs('div', {
               className: 'flex flex-wrap items-center gap-2',
               children: [
-                jsxs('div', {
-                  className: 'relative min-w-[180px] flex-1',
+                jsx(SearchField, {
+                  placeholder: 'Filter by worker name…',
+                  'aria-label': 'Search workers',
+                  value: search,
+                  onChange: setSearch,
+                  variant: 'box',
+                  escapeClears: true,
+                  containerClassName: 'min-w-[200px] flex-1'
+                }),
+                jsxs(Select, {
+                  value: farmFilter,
+                  onValueChange: setFarmFilter,
                   children: [
-                    jsx(Icon, { name: 'search', className: 'pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-40' }),
-                    jsx('input', {
-                      id: 'hiveos-worker-search', className: inputCls + ' pl-8', type: 'text', value: search,
-                      placeholder: 'Filter by worker name…', 'aria-label': 'Search workers', onChange: e => setSearch(e.target.value)
+                    jsx(SelectTrigger, { className: 'w-[150px]', 'aria-label': 'Filter by farm', children: jsx(SelectValue, {}) }),
+                    jsxs(SelectContent, {
+                      children: [
+                        jsx(SelectItem, { value: 'all', children: 'All farms' }),
+                        ...farms.map(f => jsx(SelectItem, { value: String(f.id), children: f.name || `farm ${f.id}` }, f.id))
+                      ]
                     })
                   ]
                 }),
-                jsxs('select', {
-                  className: inputCls + ' w-auto', value: farmFilter,
-                  'aria-label': 'Filter by farm',
-                  onChange: e => setFarmFilter(e.target.value),
+                jsxs(Select, {
+                  value: sortBy,
+                  onValueChange: setSortBy,
                   children: [
-                    jsx('option', { value: 'all', children: 'All farms' }),
-                    ...farms.map(f => jsx('option', { key: f.id, value: String(f.id), children: f.name || `farm ${f.id}` }))
+                    jsx(SelectTrigger, { className: 'w-[140px]', 'aria-label': 'Sort workers', children: jsx(SelectValue, {}) }),
+                    jsxs(SelectContent, {
+                      children: [
+                        jsx(SelectItem, { value: 'status', children: 'Sort: Status' }),
+                        jsx(SelectItem, { value: 'name', children: 'Sort: Name' }),
+                        jsx(SelectItem, { value: 'power', children: 'Sort: Power' }),
+                        jsx(SelectItem, { value: 'hashrate', children: 'Sort: Hashrate' })
+                      ]
+                    })
                   ]
                 }),
-                jsxs('select', {
-                  className: inputCls + ' w-auto', value: sortBy,
-                  'aria-label': 'Sort workers',
-                  onChange: e => setSortBy(e.target.value),
+                jsxs('label', {
+                  className: 'inline-flex cursor-pointer select-none items-center gap-2 text-xs text-(--ui-text-primary)',
                   children: [
-                    jsx('option', { value: 'status', children: 'Sort: Status' }),
-                    jsx('option', { value: 'name', children: 'Sort: Name' }),
-                    jsx('option', { value: 'power', children: 'Sort: Power' }),
-                    jsx('option', { value: 'hashrate', children: 'Sort: Hashrate' })
+                    jsx(Checkbox, { checked: problemsOnly, onCheckedChange: v => setProblemsOnly(!!v), 'aria-label': 'Problems only' }),
+                    jsx(Glyph, { name: 'warning', size: '0.875rem' }),
+                    'Problems only'
                   ]
-                }),
-                jsxs('button', {
-                  type: 'button',
-                  className: cn(
-                    'inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[13px] font-medium transition',
-                    problemsOnly ? 'border-red-500/30 bg-red-500/10 text-red-300' : 'border-white/[0.06] bg-white/[0.04] opacity-70 hover:opacity-100'
-                  ),
-                  'aria-pressed': problemsOnly,
-                  onClick: () => setProblemsOnly(v => !v),
-                  children: [jsx(Icon, { name: 'alert', className: 'h-3.5 w-3.5' }), 'Problems only']
                 })
               ]
             }),
             jsxs('div', {
-              className: 'flex flex-wrap items-center gap-2 text-xs opacity-60',
+              className: 'flex flex-wrap items-center gap-2 text-xs text-(--ui-text-tertiary)',
               children: [
                 `${filteredWorkers.length} of ${allWorkers.length} workers`,
                 search.trim() || farmFilter !== 'all' || problemsOnly
-                  ? jsx('button', {
-                      type: 'button', className: 'rounded-md bg-white/[0.06] px-2 py-0.5 text-[11px] hover:bg-white/[0.12]',
+                  ? jsx(Button, {
+                      type: 'button', variant: 'text', size: 'inline',
                       onClick: () => { setSearch(''); setFarmFilter('all'); setProblemsOnly(false) },
                       children: 'Clear filters'
                     })
@@ -1434,109 +1409,105 @@ function HivePage() {
                 controls: !!(status && status.allow_control),
                 onControl, onShowMessages: goToMessages, busy,
                 flightSheets, onRefreshWorkers: () => load(true)
-              })
+              }, `${w.farmId}-${w.id}`)
             )
-          : [jsx(EmptyState, {
-              key: 'none', icon: 'server',
+          : [jsx(InlineEmpty, {
+              key: 'none',
               title: allWorkers.length ? 'No workers match this filter' : 'No workers reported',
-              hint: allWorkers.length ? 'Try clearing the search, farm filter, or Problems only toggle.' : 'Workers appear here once your farms report them.'
+              description: allWorkers.length ? 'Try clearing the search, farm filter, or Problems only toggle.' : 'Workers appear here once your farms report them.'
             })])
       ]
     })
   } else if (tab === 'messages') {
-    const farmButtons = jsx('div', {
-      className: 'flex flex-wrap gap-1.5',
-      children: farms.map(f =>
-        jsx('button', {
-          key: f.id, type: 'button',
-          className: tabCls((farmSel || (farms[0] && farms[0].id)) === f.id),
-          onClick: () => {
-            const current = farmSel || (farms[0] && farms[0].id)
-            setFarmSel(f.id)
-            if (current === f.id) loadMessages(f.id)
-          },
-          children: f.name || `farm ${f.id}`
-        })
-      )
-    })
-    const filterBtn = (id, label, count) =>
-      jsxs('button', {
-        type: 'button',
-        className: cn(
-          'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition',
-          messageFilter === id ? 'bg-white/[0.12] text-white' : 'opacity-60 hover:bg-white/[0.05] hover:opacity-100'
-        ),
-        'aria-pressed': messageFilter === id,
-        onClick: () => setMessageFilter(id),
-        children: [label, jsx('span', { className: 'rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] tabular-nums', children: String(count) })]
-      })
+    const currentFarmId = farmSel || (farms[0] && farms[0].id)
+    const errorCount = messages.filter(m => String(m.type || '').toLowerCase() === 'error').length
+    const warningCount = messages.filter(m => String(m.type || '').toLowerCase() === 'warning').length
+    const infoCount = messages.filter(m => !['error', 'warning'].includes(String(m.type || '').toLowerCase())).length
+    const msgOptions = [
+      { id: 'all', label: `All ${messages.length}` },
+      { id: 'errors', label: `Errors ${errorCount}` },
+      { id: 'warnings', label: `Warnings ${warningCount}` },
+      { id: 'info', label: `Info ${infoCount}` }
+    ]
     body = jsxs('div', {
       className: 'flex flex-col gap-3',
       children: [
         jsxs('div', {
-          className: cn(cardCls, 'gap-3 p-3'),
+          className: panelTightCls,
           children: [
             jsxs('div', {
               className: 'flex flex-wrap items-center gap-2',
               children: [
-                farmButtons,
+                jsxs(Select, {
+                  value: currentFarmId != null ? String(currentFarmId) : undefined,
+                  onValueChange: v => {
+                    const f = farms.find(x => String(x.id) === v)
+                    if (f) {
+                      const current = currentFarmId
+                      setFarmSel(f.id)
+                      if (current === f.id) loadMessages(f.id)
+                    }
+                  },
+                  children: [
+                    jsx(SelectTrigger, { className: 'min-w-[180px]', 'aria-label': 'Messages farm', children: jsx(SelectValue, { placeholder: 'Choose a farm…' }) }),
+                    jsx(SelectContent, {
+                      children: farms.map(f => jsx(SelectItem, { value: String(f.id), children: f.name || `farm ${f.id}` }, f.id))
+                    })
+                  ]
+                }),
                 jsx('span', { className: 'flex-1' }),
-                jsx('button', {
-                  type: 'button', className: btnCls, disabled: messagesLoading,
-                  onClick: () => loadMessages(farmSel || (farms[0] && farms[0].id)),
-                  children: [jsx(Icon, { name: 'refresh', className: cn('h-3.5 w-3.5', messagesLoading && 'animate-spin') }), 'Reload']
+                jsxs(Button, {
+                  type: 'button', variant: 'secondary', size: 'sm',
+                  disabled: messagesLoading, loading: messagesLoading,
+                  onClick: () => loadMessages(currentFarmId),
+                  children: [jsx(Glyph, { name: 'refresh', size: '0.875rem' }), 'Reload']
                 })
               ]
             }),
-            jsxs('div', {
-              className: 'flex flex-wrap items-center gap-1 rounded-lg bg-black/10 p-1',
-              children: [
-                filterBtn('all', 'All', messages.length),
-                filterBtn('errors', 'Errors', messages.filter(m => String(m.type || '').toLowerCase() === 'error').length),
-                filterBtn('warnings', 'Warnings', messages.filter(m => String(m.type || '').toLowerCase() === 'warning').length),
-                filterBtn('info', 'Info', messages.filter(m => !['error', 'warning'].includes(String(m.type || '').toLowerCase())).length)
-              ]
+            jsx(SegmentedControl, {
+              options: msgOptions,
+              value: messageFilter,
+              onChange: setMessageFilter,
+              sizing: 'content',
+              className: 'flex-wrap'
             })
           ]
         }),
         ...(visibleMessages.length
           ? visibleMessages.map(m => {
               const t = String(m.type || 'info').toLowerCase()
-              const border = t === 'error' ? 'border-l-red-400/70' : t === 'warning' ? 'border-l-amber-400/70' : 'border-l-white/20'
+              const color = t === 'error' ? 'var(--ui-danger)' : t === 'warning' ? 'var(--ui-warning)' : 'var(--ui-stroke-secondary)'
               return jsxs('div', {
-                key: m.id, className: cn(cardCls, 'gap-2 border-l-2', border),
+                key: m.id, className: msgPanelCls, style: { borderLeftColor: color },
                 children: [
                   jsxs('div', {
                     className: 'flex flex-wrap items-center gap-2',
                     children: [
-                      jsxs('span', {
-                        className: t === 'error' ? badgeBad : t === 'warning' ? badgeWarn : badgeOff,
-                        children: [
-                          jsx('span', { className: cn('h-1.5 w-1.5 rounded-full', t === 'error' ? 'bg-red-400' : t === 'warning' ? 'bg-amber-400' : 'bg-zinc-400') }),
-                          m.type || 'info'
-                        ]
+                      jsxs(Badge, {
+                        variant: t === 'error' ? 'destructive' : t === 'warning' ? 'warn' : 'muted',
+                        children: [jsx(StatusDot, { tone: t === 'error' ? 'bad' : t === 'warning' ? 'warn' : 'muted' }), m.type || 'info']
                       }),
-                      jsx('span', { className: 'text-[13px] font-medium', children: m.title || '' }),
+                      jsx('span', { className: 'text-sm font-medium', children: m.title || '' }),
                       ((m.worker && m.worker.name) || m.worker_name)
-                        ? jsxs('span', { className: cn(chipCls, 'opacity-70'), children: [jsx(Icon, { name: 'server', className: 'h-3 w-3' }), (m.worker && m.worker.name) || m.worker_name] })
+                        ? jsx(Chip, { icon: 'server-process', children: (m.worker && m.worker.name) || m.worker_name })
                         : null,
                       jsx('span', { className: 'flex-1' }),
-                      jsx('span', { className: 'text-xs opacity-50', title: fmtTime(m.time), children: m.time ? fmtAgo(new Date(m.time * 1000), nowTick) : '' })
+                      jsx('span', { className: 'text-xs text-(--ui-text-tertiary)', title: fmtTime(m.time), children: m.time ? fmtAgo(new Date(m.time * 1000), nowTick) : '' })
                     ]
                   }),
                   m.payload
                     ? jsx('pre', {
-                        className: 'max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-black/20 p-2.5 font-mono text-xs opacity-80',
+                        className: 'max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-(--ui-bg-secondary) p-2.5 font-mono text-[11px] leading-relaxed text-(--ui-text-secondary)',
                         children: typeof m.payload === 'string' ? m.payload : JSON.stringify(m.payload, null, 2)
                       })
                     : null
                 ]
               })
             })
-          : [jsx(EmptyState, {
-              key: 'none', icon: 'message',
+          : [jsx(InlineEmpty, {
+              key: 'none',
               title: messagesLoading ? 'Loading messages…' : (messages.length ? 'No messages match this filter' : 'No messages'),
-              hint: messages.length ? 'Try a different message type.' : 'Exec output and Hive OS notices for this farm land here.'
+              description: messages.length ? 'Try a different message type.' : 'Exec output and Hive OS notices for this farm land here.'
             })])
       ]
     })
@@ -1545,25 +1516,24 @@ function HivePage() {
       className: 'flex flex-col gap-3',
       children: [
         jsxs('div', {
-          className: cn(cardCls, 'flex-row flex-wrap items-center gap-2 p-3'),
+          className: toolbarRowCls,
           children: [
-            jsxs('div', {
-              className: 'relative min-w-[200px] flex-1',
-              children: [
-                jsx(Icon, { name: 'search', className: 'pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-40' }),
-                jsx('input', {
-                  className: inputCls + ' pl-8', type: 'text', value: sheetSearch,
-                  placeholder: 'Filter flight sheets…', 'aria-label': 'Filter flight sheets',
-                  onChange: e => setSheetSearch(e.target.value)
-                })
-              ]
+            jsx(SearchField, {
+              placeholder: 'Filter flight sheets…',
+              'aria-label': 'Filter flight sheets',
+              value: sheetSearch,
+              onChange: setSheetSearch,
+              variant: 'box',
+              escapeClears: true,
+              containerClassName: 'min-w-[200px] flex-1'
             }),
-            jsx('button', {
-              type: 'button', className: btnCls, disabled: flightSheetsLoading,
+            jsxs(Button, {
+              type: 'button', variant: 'secondary', size: 'sm',
+              disabled: flightSheetsLoading, loading: flightSheetsLoading,
               onClick: () => loadFlightSheets(true),
-              children: [jsx(Icon, { name: 'refresh', className: cn('h-3.5 w-3.5', flightSheetsLoading && 'animate-spin') }), 'Reload']
+              children: [jsx(Glyph, { name: 'refresh', size: '0.875rem' }), 'Reload']
             }),
-            jsx('span', { className: 'text-xs opacity-50', children: `${visibleSheets.length} of ${flightSheets.length} sheets` })
+            jsx('span', { className: mutedCls, children: `${visibleSheets.length} of ${flightSheets.length} sheets` })
           ]
         }),
         ...(visibleSheets.length
@@ -1574,133 +1544,234 @@ function HivePage() {
                 onChanged: () => loadFlightSheets(true),
                 workers: allWorkers,
                 onApplied: () => load(true)
-              })
+              }, s.id)
             )
-          : [jsx(EmptyState, {
-              key: 'none', icon: 'layers',
+          : [jsx(InlineEmpty, {
+              key: 'none',
               title: flightSheetsLoading ? 'Loading flight sheets…' : (flightSheets.length ? 'No flight sheets match that search' : 'No flight sheets reported'),
-              hint: flightSheets.length ? 'Clear the search to see every sheet.' : undefined
+              description: flightSheets.length ? 'Clear the search to see every sheet.' : undefined
             })])
       ]
     })
   } else if (tab === 'settings') {
     body = settings
       ? jsxs('div', {
-          className: 'flex max-w-xl flex-col gap-4',
+          className: 'flex max-w-2xl flex-col gap-4',
           children: [
-            jsxs('div', {
-              className: cardCls,
+            jsxs('section', {
+              className: panelCls,
               children: [
                 jsxs('div', {
                   className: 'flex items-center gap-2',
                   children: [
-                    jsx('span', { className: 'flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-300', children: jsx(Icon, { name: 'settings', className: 'h-3.5 w-3.5' }) }),
-                    jsx('div', { className: sectionTitleCls, children: 'Hive OS API access' })
-                  ]
-                }),
-                jsxs('label', {
-                  htmlFor: 'hiveos-api-token', className: 'flex items-center gap-2 text-[13px] font-medium',
-                  children: [
-                    'API token',
-                    settings.api_token_set ? jsxs('span', { className: badgeOk, children: [jsx(Icon, { name: 'check', className: 'h-3 w-3' }), 'Token set'] }) : null
-                  ]
-                }),
-                jsxs('div', {
-                  className: 'flex gap-2',
-                  children: [
-                    jsx('input', {
-                      id: 'hiveos-api-token',
-                      className: inputCls, type: showToken ? 'text' : 'password', value: tokenInput,
-                      placeholder: settings.api_token_set
-                        ? 'Token set — paste a new one to replace'
-                        : 'Paste your Hive OS API token',
-                      onChange: e => setTokenInput(e.target.value)
+                    jsx('span', {
+                      className: 'flex size-7 items-center justify-center rounded-md bg-(--ui-bg-tertiary) text-(--ui-accent)',
+                      children: jsx(Glyph, { name: 'shield', size: '0.875rem' })
                     }),
-                    jsx('button', {
-                      type: 'button', className: btnCls, onClick: () => setShowToken(v => !v),
-                      children: showToken ? 'Hide' : 'Show'
+                    jsx('span', { className: 'text-sm font-medium', children: 'Hive OS API access' }),
+                    settings.api_token_set
+                      ? jsx(Badge, { variant: 'success', children: [jsx(Glyph, { name: 'check', size: '0.75rem' }), 'Token set'] })
+                      : jsx(Badge, { variant: 'muted', children: 'No token' })
+                  ]
+                }),
+                jsx(Separator, {}),
+                jsx(ListRow, {
+                  title: 'API token',
+                  description: settings.api_token_set
+                    ? 'A token is saved. Paste a new one only to replace it, or use Clear token below.'
+                    : 'Paste a personal token from Hive OS → Settings → Authentication tokens.',
+                  action: jsxs('div', {
+                    className: 'flex w-full flex-wrap items-center gap-2',
+                    children: [
+                      jsx(Input, {
+                        id: 'hiveos-api-token',
+                        className: 'min-w-[180px] flex-1',
+                        type: showToken ? 'text' : 'password',
+                        value: tokenInput,
+                        placeholder: settings.api_token_set ? 'Paste a new token to replace' : 'Paste your Hive OS API token',
+                        onChange: e => { setTokenInput(e.target.value); setTestResult('') }
+                      }),
+                      jsxs(Button, {
+                        type: 'button', variant: 'secondary', size: 'sm',
+                        onClick: () => setShowToken(v => !v),
+                        children: [jsx(Glyph, { name: showToken ? 'eye-closed' : 'eye', size: '0.875rem' }), showToken ? 'Hide' : 'Show']
+                      })
+                    ]
+                  })
+                }),
+                jsx(Separator, {}),
+                jsxs('div', {
+                  className: 'flex flex-col gap-1.5',
+                  children: [
+                    jsx('label', { htmlFor: 'hiveos-api-base', className: fieldLabelCls, children: 'API base URL' }),
+                    jsx(Input, {
+                      id: 'hiveos-api-base',
+                      className: 'font-mono',
+                      type: 'text', value: settings.api_base || '',
+                      onChange: e => updateSettings({ api_base: e.target.value })
                     })
                   ]
-                }),
-                settings.api_token_set
-                  ? jsx('div', { className: 'text-xs opacity-60', children: 'A token is saved. Paste a new one only to replace it, or use Clear token below.' })
-                  : null,
-                jsx('label', { htmlFor: 'hiveos-api-base', className: 'mt-1 text-[13px] font-medium', children: 'API base URL' }),
-                jsx('input', {
-                  id: 'hiveos-api-base',
-                  className: inputCls, type: 'text', value: settings.api_base || '',
-                  onChange: e => setSettings({ ...settings, api_base: e.target.value })
                 })
               ]
             }),
-            jsxs('div', {
-              className: cardCls,
+            jsxs('section', {
+              className: panelCls,
               children: [
                 jsxs('div', {
                   className: 'flex items-center gap-2',
                   children: [
-                    jsx('span', { className: 'flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300', children: jsx(Icon, { name: 'clock', className: 'h-3.5 w-3.5' }) }),
-                    jsx('div', { className: sectionTitleCls, children: 'Refresh & control' })
-                  ]
-                }),
-                jsx('label', { htmlFor: 'hiveos-poll-seconds', className: 'text-[13px] font-medium', children: 'Dashboard refresh (seconds)' }),
-                jsx('input', {
-                  id: 'hiveos-poll-seconds',
-                  className: inputCls, type: 'number', min: 5, value: settings.poll_seconds,
-                  onChange: e => setSettings({ ...settings, poll_seconds: e.target.value })
-                }),
-                jsxs('label', {
-                  htmlFor: 'hiveos-allow-control',
-                  className: 'mt-1 flex items-center gap-2 text-[13px] cursor-pointer',
-                  children: [
-                    jsx('input', {
-                      id: 'hiveos-allow-control',
-                      type: 'checkbox', checked: !!settings.allow_control,
-                      onChange: e => setSettings({ ...settings, allow_control: e.target.checked })
+                    jsx('span', {
+                      className: 'flex size-7 items-center justify-center rounded-md bg-(--ui-bg-tertiary) text-(--ui-success)',
+                      children: jsx(Glyph, { name: 'clock', size: '0.875rem' })
                     }),
-                    'Allow control actions (exec, miner start/stop/restart, reboot)'
+                    jsx('span', { className: 'text-sm font-medium', children: 'Refresh & control' })
                   ]
                 }),
-                jsx('div', {
-                  className: 'text-xs opacity-60',
-                  children:
-                    'Control actions are off by default. Turning this on lets the agent tools and the dashboard buttons change rig state — leave it off for read-only monitoring.'
-                })
-              ]
-            }),
-            jsxs('div', {
-              className: 'flex flex-wrap items-center gap-2',
-              children: [
-                jsx('button', { type: 'button', className: primaryBtnCls, disabled: busy || !settingsDirty, onClick: saveSettings, children: [jsx(Icon, { name: 'check', className: 'h-3.5 w-3.5' }), 'Save settings'] }),
-                jsx('button', { type: 'button', className: btnCls, disabled: busy, onClick: testConnection, children: [jsx(Icon, { name: 'zap', className: 'h-3.5 w-3.5' }), 'Test connection'] }),
-                settings.api_token_set
-                  ? jsx('button', { type: 'button', className: dangerBtnCls, disabled: busy, onClick: clearToken, children: [jsx(Icon, { name: 'x', className: 'h-3.5 w-3.5' }), 'Clear token'] })
+                jsx(Separator, {}),
+                jsx(ListRow, {
+                  title: 'Dashboard refresh',
+                  description: 'How often the fleet view polls Hive OS in the background.',
+                  action: jsxs('div', {
+                    className: 'flex items-center gap-2',
+                    children: [
+                      jsx(Input, {
+                        id: 'hiveos-poll-seconds',
+                        className: 'w-24',
+                        type: 'number', min: 5, value: settings.poll_seconds,
+                        onChange: e => updateSettings({ poll_seconds: e.target.value })
+                      }),
+                      jsx('span', { className: mutedCls, children: 'seconds' })
+                    ]
+                  })
+                }),
+                jsx(Separator, {}),
+                jsx(ToggleRow, {
+                  label: 'Allow control actions',
+                  checked: !!settings.allow_control,
+                  onChange: on => updateSettings({ allow_control: on }),
+                  description: 'Lets the agent tools and the worker/flight-sheet buttons exec commands, restart the miner, change flight sheets and reboot rigs. Leave off for read-only monitoring.'
+                }),
+                jsx(Separator, {}),
+                jsxs('div', {
+                  className: 'flex flex-wrap items-center gap-2 pt-1',
+                  children: [
+                    jsxs(Button, {
+                      type: 'button', variant: 'default',
+                      disabled: busy || !settingsDirty, loading: busy,
+                      onClick: saveSettings,
+                      children: [jsx(Glyph, { name: 'check', size: '0.875rem' }), 'Save settings']
+                    }),
+                    jsxs(Button, {
+                      type: 'button', variant: 'secondary',
+                      disabled: busy || testing, loading: testing,
+                      onClick: testConnection,
+                      children: [jsx(Glyph, { name: 'zap', size: '0.875rem' }), 'Test connection']
+                    }),
+                    settings.api_token_set
+                      ? jsxs(Button, {
+                          type: 'button', variant: 'destructiveOutline',
+                          disabled: busy, onClick: () => setClearOpen(true),
+                          children: [jsx(Glyph, { name: 'trash', size: '0.875rem' }), 'Clear token']
+                        })
+                      : null
+                  ]
+                }),
+                testResult
+                  ? jsxs('div', {
+                      className: cn('flex items-center gap-1.5 text-xs', testResult.startsWith('Failed') ? 'text-(--ui-danger)' : 'text-(--ui-success)'),
+                      children: [
+                        jsx(Glyph, { name: testResult.startsWith('Failed') ? 'error' : 'check', size: '0.875rem' }),
+                        testResult
+                      ]
+                    })
                   : null
               ]
-            }),
-            testResult ? jsx('div', { className: cn('text-[13px]', testResult.startsWith('Connected') ? 'text-emerald-300' : testResult.startsWith('Failed') ? 'text-red-300' : 'opacity-80'), children: testResult }) : null
+            })
           ]
         })
-      : jsx('div', { className: 'text-sm opacity-60', children: 'Loading settings…' })
+      : jsx('div', { className: panelCls, children: jsx(Skeleton, { className: 'h-24 w-full' }) })
   }
 
-  return jsxs('div', {
+  return jsxs(Tabs, {
+    value: tab,
+    onValueChange: setTab,
     className: pageCls,
     children: [
-      header,
-      error
-        ? jsxs('div', {
-            role: 'alert',
-            className: 'flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-[13px] text-red-200',
+      jsxs('div', {
+        className: 'flex shrink-0 flex-col gap-3',
+        children: [
+          jsxs('div', {
+            className: 'flex flex-wrap items-center gap-2.5',
             children: [
-              jsx(Icon, { name: 'alert', className: 'h-4 w-4 shrink-0' }),
-              jsx('span', { className: 'flex-1', children: error }),
-              jsx('button', { type: 'button', className: btnCls, onClick: () => act(() => load(true)), children: [jsx(Icon, { name: 'refresh', className: 'h-3.5 w-3.5' }), 'Retry'] }),
-              jsx('button', { type: 'button', className: btnCls, onClick: () => setError(''), children: 'Dismiss' })
+              jsxs('div', {
+                className: 'flex min-w-0 items-center gap-2.5',
+                children: [
+                  jsx('span', {
+                    className: 'flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--ui-bg-tertiary) text-(--ui-warning)',
+                    children: jsx(Glyph, { name: 'flame', size: '1.25rem' })
+                  }),
+                  jsxs('div', {
+                    className: 'flex min-w-0 flex-col',
+                    children: [
+                      jsx('span', { className: 'text-base font-semibold leading-tight', children: 'Hive OS' }),
+                      jsx('span', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Mining fleet' })
+                    ]
+                  })
+                ]
+              }),
+              jsx(Badge, {
+                variant: connState.badge,
+                className: 'gap-1.5',
+                children: [jsx(StatusDot, { tone: connState.dot }), connState.label]
+              }),
+              jsx('span', { className: 'flex-1' }),
+              updatedAt
+                ? jsxs('span', {
+                    className: 'inline-flex items-center gap-1.5 text-xs text-(--ui-text-tertiary)',
+                    title: updatedAt.toLocaleString(),
+                    children: [jsx(Glyph, { name: 'clock', size: '0.875rem' }), `Updated ${fmtAgo(updatedAt, nowTick)}`]
+                  })
+                : null,
+              jsxs(Button, {
+                type: 'button', variant: 'secondary', size: 'sm',
+                disabled: busy || refreshing, loading: refreshing,
+                onClick: async () => {
+                  setRefreshing(true)
+                  try { await load(true) } finally { setRefreshing(false) }
+                },
+                children: [jsx(Glyph, { name: 'refresh', size: '0.875rem' }), 'Refresh']
+              })
             ]
-          })
-        : null,
-      body
+          }),
+          jsx(TabsList, {
+            className: 'h-auto w-fit max-w-full flex-wrap justify-start gap-0.5',
+            children: tabs.map(t =>
+              jsxs(TabsTrigger, {
+                key: t.id, value: t.id, className: 'gap-1.5 text-xs',
+                children: [
+                  jsx(Glyph, { name: t.icon, size: '0.875rem' }),
+                  t.label,
+                  t.count != null ? jsx(Badge, { variant: 'muted', size: 'xs', children: String(t.count) }) : null
+                ]
+              })
+            )
+          }),
+          jsx(Separator, {})
+        ]
+      }),
+      errorBanner,
+      jsx('div', { className: 'min-h-0 flex-1 overflow-y-auto px-1 pb-4', children: body }),
+      jsx(ConfirmDialog, {
+        open: clearOpen && tab === 'settings',
+        onClose: () => setClearOpen(false),
+        title: 'Clear the saved Hive OS API token?',
+        description: 'The fleet view stops updating until you paste a new token. Your farms and workers in Hive OS are not changed.',
+        confirmLabel: 'Clear token',
+        busyLabel: 'Clearing…',
+        doneLabel: 'Cleared',
+        destructive: true,
+        onConfirm: clearTokenNow
+      })
     ]
   })
 }

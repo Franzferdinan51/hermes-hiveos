@@ -9,27 +9,31 @@ shows comes from the Hive OS API at runtime, using the token you provide.
 
 ## What you get
 
-- **Redesigned sidebar page** (Hive OS, flame icon) in the Hermes
-  desktop app:
-  - *Header* — gradient hero with live connection pill, tab counts and a
-    refresh button with last-updated age.
+- **Native Hermes sidebar page** (Hive OS, flame icon) in the Hermes
+  desktop app, built from the app's UI SDK components and theme variables
+  so it follows the current appearance (light or dark):
+  - *Header* — flat page header with live connection badge, tab counts
+    and a refresh button with last-updated age; tabs stay pinned while
+    the page body scrolls.
   - *Overview* — KPI cards (farms, workers online, GPUs, power draw,
     problem rigs, fleet hashrate per coin/algo) plus a fleet-health bar
     and per-farm worker cards with status-coloured accents and stat
     chips (GPUs, power, hashrate, flight sheet).
   - *Workers* — every worker with Hive's own problem flags as badges
     (`overload`, `missed_unit`, `no_hashrate`, `overheated`, …), search,
-    farm filter, problems-only toggle and sorting by status/name/power/
+    farm filter, problems-only checkbox and sorting by status/name/power/
     hashrate; expandable detail with GPU rows, facts, quick shell
-    commands and two-step flight-sheet apply.
-  - *Messages* — recent worker messages per farm, with farm tabs,
-    All/Errors/Warnings/Info filters, reload and rendered payloads.
+    commands and two-step flight-sheet apply. Reboot uses the native    
+    confirmation dialog.
+  - *Messages* — recent worker messages per farm, with a farm picker,
+    All/Errors/Warnings/Info filter, reload and rendered payloads.
   - *Flight Sheets* — searchable cards with item chips (coin, miner,
     version, pool, wallet), inline SRBMiner version editor for custom
     SRBMiner items, and an apply-to-worker picker with a two-step button.
-  - *Settings* — two cards: API token (masked, never displayed back) and
-    API base URL; refresh interval and the control-actions switch, with
-    a connection test.
+  - *Settings* — native settings rows: API token (masked, never
+    displayed back) and API base URL; refresh interval and the
+    control-actions switch, with a connection test and confirmed Clear
+    token action.
 - **Agent tools**: `hiveos_status`, `hiveos_farms`, `hiveos_workers`,
   `hiveos_worker`, `hiveos_farm_stats`, `hiveos_messages`,
   `hiveos_summary` (one-call fleet summary with hashrates and totals),

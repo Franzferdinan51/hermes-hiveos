@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0 — 2026-12-14
+
+- Rebuilt the desktop page on the native Hermes UI SDK: `Button`, `Badge`,
+  `Input`, `Select`, `Switch`, `Checkbox`, `SearchField`, `SegmentedControl`,
+  `Tabs`, `Skeleton`, `ConfirmDialog`, `EmptyState`, `ListRow`/`ToggleRow` and
+  `Codicon`, with every colour on `--ui-*` theme variables instead of a
+  hardcoded dark palette and custom SVG icons. The page now follows the
+  app's light/dark appearance and matches first-party Hermes views.
+- Replaced the browser `window.confirm` on Reboot with the native
+  `ConfirmDialog`; Clear token is confirmed the same way. Stale
+  connection-test results clear when settings change.
+- Fixed the duplicate Overload badge when Hive reports the problem as
+  `overloaded`, and matched the health-bar offline segment to its muted
+  legend.
+- Fixed page header and tabs in place with an independently scrolling
+  body; responsive filter toolbars and native settings rows.
+
 ## 0.4.2 — 2026-12-14
 
 - Remove the decorative blurred gradient blobs from the page header (the

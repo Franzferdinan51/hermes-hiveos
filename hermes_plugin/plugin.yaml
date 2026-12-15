@@ -1,5 +1,5 @@
 name: hermes-hiveos
-version: 0.4.2
+version: 0.5.0
 description: "Hive OS fleet management for Hermes: a sidebar dashboard (farms, workers, hashrates, power, Hive problem flags like overload / missed_unit / no_hashrate), agent tools for status and gated control (exec, miner start/stop/restart, reboot), and a settings page for your own Hive OS API token. Bring your own token — the plugin ships with no accounts, no fleet data and no defaults beyond the public API URL."
 author: Franzferdinan51
 license: MIT
