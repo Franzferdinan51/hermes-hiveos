@@ -11,7 +11,7 @@ cache so the dashboard's polling stays gentle on the API.
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -268,17 +268,20 @@ def set_srb_version(fs_id: int, body: SrbVersionBody) -> dict:
 
 @router.post("/farms/{farm_id}/workers/{worker_id}/exec")
 def exec_cmd(farm_id: int, worker_id: int, body: ExecBody) -> dict:
+    _require_control_route()
     result = _call(lambda c: c.exec(farm_id, worker_id, body.cmd))
     return {"result": result}
 
 
 @router.post("/farms/{farm_id}/workers/{worker_id}/miner")
 def miner(farm_id: int, worker_id: int, body: MinerBody) -> dict:
+    _require_control_route()
     result = _call(lambda c: c.miner(farm_id, worker_id, body.action))
     return {"result": result}
 
 
 @router.post("/farms/{farm_id}/workers/{worker_id}/reboot")
 def reboot(farm_id: int, worker_id: int) -> dict:
+    _require_control_route()
     result = _call(lambda c: c.reboot(farm_id, worker_id))
     return {"result": result}

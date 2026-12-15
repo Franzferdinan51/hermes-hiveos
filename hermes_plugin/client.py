@@ -344,7 +344,10 @@ class HiveClient:
 
     def apply_flight_sheet(self, farm_id, worker_id, fs_id) -> dict:
         self._require_control()
-        fs_id_int = int(fs_id)
+        try:
+            fs_id_int = int(fs_id)
+        except (TypeError, ValueError):
+            raise HiveError(f"invalid flight sheet id: {fs_id!r}") from None
         self.patch(f"/farms/{farm_id}/workers/{worker_id}",
                    {"fs_id": fs_id_int})
         raw = _unwrap(self.worker(farm_id, worker_id))
@@ -640,7 +643,9 @@ def shape_worker(worker: dict) -> dict:
                 row["hash"] = g.get("hash")
             gpu_rows.append(row)
 
-    versions = worker.get("versions") or {}
+    versions = worker.get("versions")
+    if not isinstance(versions, dict):
+        versions = {}
     summary0 = {}
     for entry in summary.get("hashrates") or []:
         if isinstance(entry, dict):

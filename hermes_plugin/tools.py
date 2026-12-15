@@ -150,9 +150,10 @@ def flight_sheets(args) -> str:
 
 def apply_flight_sheet(args) -> str:
     def go(c):
-        worker_id = _resolve_worker_id(
-            c, args.get("farm_id"),
-            args.get("worker", args.get("worker_id")))
+        worker_arg = args.get("worker")
+        if worker_arg is None:
+            worker_arg = args.get("worker_id")
+        worker_id = _resolve_worker_id(c, args.get("farm_id"), worker_arg)
         return c.apply_flight_sheet(args.get("farm_id"), worker_id,
                                      args.get("fs_id"))
     return _run(go)

@@ -1,1 +1,1 @@
-{"api": "plugin_api.py", "description": "Hive OS fleet dashboard: farms, workers, hashrates, power draw and problem flags, plus plugin settings for your API token", "label": "Hive OS", "name": "hermes-hiveos", "tab": {}, "version": "0.3.1"}
+{"api": "plugin_api.py", "description": "Hive OS fleet dashboard: farms, workers, hashrates, power draw and problem flags, plus plugin settings for your API token", "label": "Hive OS", "name": "hermes-hiveos", "tab": {}, "version": "0.3.2"}

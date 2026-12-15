@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.2 — 2026-12-14
+
+- Control routes (`exec`, `miner`, `reboot`) now return HTTP 403 when
+  control actions are disabled instead of a 502 wrapped error, matching
+  the flight-sheet routes and the desktop UI's error handling.
+- Shaping tolerates malformed `versions` payloads (non-dict) instead of
+  raising `AttributeError` on worker detail; invalid flight sheet ids
+  raise a curated `HiveError` rather than a raw `ValueError`.
+- `hiveos_apply_flight_sheet` falls back to `worker_id` when `worker` is
+  explicitly null.
+- CHANGELOG backfilled for 0.3.0 and 0.3.1.
+
+## 0.3.1 — 2026-12-14
+
+- Flight sheet cards gain an Apply-to-worker picker (v0.3.1).
+
+## 0.3.0 — 2026-12-14
+
+- Flight sheet controls: list/apply/SRBMiner version in tools, dashboard
+  API and desktop UI (`hiveos_flight_sheets`,
+  `hiveos_apply_flight_sheet`, `hiveos_set_srb_version`).
+
 ## 0.2.8 — 2026-12-13
 
 - Completeness: shaped workers now carry the rest of what the Hive
