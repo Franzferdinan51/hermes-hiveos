@@ -1150,7 +1150,7 @@ function HivePage() {
   ]
 
   const header = jsxs('div', {
-    className: 'relative overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-br from-indigo-500/[0.16] via-white/[0.04] to-emerald-500/[0.07] p-4',
+    className: 'relative shrink-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-br from-indigo-500/[0.16] via-white/[0.04] to-emerald-500/[0.07] p-4',
     children: [
       jsx('div', { className: 'pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-indigo-500/20 blur-3xl' }),
       jsx('div', { className: 'pointer-events-none absolute -bottom-20 left-1/3 h-40 w-40 rounded-full bg-emerald-500/10 blur-3xl' }),
@@ -1693,7 +1693,7 @@ function HivePage() {
       error
         ? jsxs('div', {
             role: 'alert',
-            className: 'flex flex-wrap items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-[13px] text-red-200',
+            className: 'flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-[13px] text-red-200',
             children: [
               jsx(Icon, { name: 'alert', className: 'h-4 w-4 shrink-0' }),
               jsx('span', { className: 'flex-1', children: error }),

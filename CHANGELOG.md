@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-14
+
+- Fix the page header collapsing to a sliver when the body is taller than
+  the viewport: the `overflow-hidden` hero header was a shrinkable flex
+  item. It (and the error alert) now carry `shrink-0`.
+
 ## 0.4.0 — 2026-12-14
 
 - Redesigned the Hive OS sidebar/desktop page: gradient hero header with
