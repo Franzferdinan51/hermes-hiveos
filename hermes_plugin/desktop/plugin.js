@@ -1152,8 +1152,6 @@ function HivePage() {
   const header = jsxs('div', {
     className: 'relative shrink-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-br from-indigo-500/[0.16] via-white/[0.04] to-emerald-500/[0.07] p-4',
     children: [
-      jsx('div', { className: 'pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-indigo-500/20 blur-3xl' }),
-      jsx('div', { className: 'pointer-events-none absolute -bottom-20 left-1/3 h-40 w-40 rounded-full bg-emerald-500/10 blur-3xl' }),
       jsxs('div', {
         className: 'relative flex flex-wrap items-center gap-3',
         children: [

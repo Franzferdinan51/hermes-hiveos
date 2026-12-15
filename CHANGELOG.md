@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2 — 2026-12-14
+
+- Remove the decorative blurred gradient blobs from the page header (the
+  green circle that showed behind the tabs area).
+
 ## 0.4.1 — 2026-12-14
 
 - Fix the page header collapsing to a sliver when the body is taller than
