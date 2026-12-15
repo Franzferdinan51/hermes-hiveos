@@ -43,6 +43,7 @@ _USER_AGENT = (
 
 _lock = threading.Lock()
 _settings_cache: Optional[dict] = None
+_settings_cache_path: Optional[Path] = None
 _settings_generation = 0
 
 
@@ -89,16 +90,16 @@ def redact_token(text, token) -> str:
 # --------------------------------------------------------------------------
 
 def hermes_home() -> Path:
-    """Best-effort Hermes home: host helper, env, then ~/.hermes."""
+    """Hermes home: HERMES_HOME env if set, else host helper, else ~/.hermes."""
+    env = os.environ.get("HERMES_HOME")
+    if env:
+        return Path(env)
     try:
         from hermes_constants import get_hermes_home
 
         return Path(get_hermes_home())
     except Exception:
         pass
-    env = os.environ.get("HERMES_HOME")
-    if env:
-        return Path(env)
     return Path.home() / ".hermes"
 
 
@@ -119,31 +120,32 @@ def default_settings() -> dict:
 
 
 def load_settings() -> dict:
-    global _settings_cache
+    global _settings_cache, _settings_cache_path
+    path = settings_path()
     with _lock:
-        if _settings_cache is not None:
+        if _settings_cache is not None and _settings_cache_path == path:
             return dict(_settings_cache)
-    data = default_settings()
-    try:
-        raw = json.loads(settings_path().read_text())
-        if isinstance(raw, dict):
-            for key in data:
-                if key in raw:
-                    data[key] = raw[key]
-    except Exception:
-        pass
-    env_token = os.environ.get("HIVEOS_API_TOKEN", "").strip()
-    if env_token:
-        data["api_token"] = env_token
-    with _lock:
+        data = default_settings()
+        try:
+            raw = json.loads(path.read_text())
+            if isinstance(raw, dict):
+                for key in data:
+                    if key in raw:
+                        data[key] = raw[key]
+        except Exception:
+            pass
+        env_token = os.environ.get("HIVEOS_API_TOKEN", "").strip()
+        if env_token:
+            data["api_token"] = env_token
         _settings_cache = dict(data)
-    return data
+        _settings_cache_path = path
+        return dict(data)
 
 
 def save_settings(values: dict) -> dict:
     """Merge + persist settings. An empty api_token keeps the stored one;
     the literal string "__clear__" removes it."""
-    global _settings_cache, _settings_generation
+    global _settings_cache, _settings_cache_path, _settings_generation
     current = load_settings()
     for key in ("api_base", "poll_seconds", "allow_control"):
         if key in values and values[key] is not None:
@@ -183,6 +185,7 @@ def save_settings(values: dict) -> dict:
         raise
     with _lock:
         _settings_cache = dict(current)
+        _settings_cache_path = path
         _settings_generation += 1
     return current
 
@@ -388,6 +391,8 @@ class HiveClient:
         if not isinstance(sheet, dict):
             raise HiveError("unexpected API response shape: expected a flight sheet object")
         items = copy.deepcopy(sheet.get("items") or [])
+        if not isinstance(items, list):
+            raise HiveError("unexpected API response shape: flight sheet items is not a list")
         targeted = []  # (index, kind) kind is "custom" or "builtin"
         skipped = 0
         before_versions = []
@@ -547,7 +552,9 @@ def _worker_flight_sheet_label(worker: dict):
 
 def shape_worker(worker: dict) -> dict:
     """Compact, stable view of one worker for tools and the dashboard."""
-    stats = worker.get("stats") or {}
+    stats = worker.get("stats")
+    if not isinstance(stats, dict):
+        stats = {}
 
     # Hashrates: the API reports them under miners_summary.hashrates with
     # raw H/s values (there is no top-level "hashrates" field and no unit;

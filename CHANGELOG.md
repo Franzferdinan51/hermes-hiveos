@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.3 — 2026-12-14
+
+- Settings cache is keyed by settings path, so changing
+  `HIVEOS_PLUGIN_SETTINGS`/`HERMES_HOME` at runtime no longer serves stale
+  settings; `HERMES_HOME` env now takes precedence over the host helper,
+  matching hermes-hiveswitch.
+- `shape_worker` tolerates non-dict `stats`; `set_srb_version` rejects a
+  non-list `items` payload with a curated `HiveError` instead of iterating
+  garbage.
+
 ## 0.3.2 — 2026-12-14
 
 - Control routes (`exec`, `miner`, `reboot`) now return HTTP 403 when
